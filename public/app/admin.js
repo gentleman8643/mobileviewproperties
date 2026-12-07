@@ -1,6 +1,7 @@
 // Mobile View Properties - admin dashboard
 import { getSupabase, escapeHtml as esc, digitsOnly, telegramLink } from './supabase.js';
-import { STATUS_OPTIONS, statusLabel, summarySections, findField, optValue, formatDate } from './schema.js';
+import { STATUS_OPTIONS, statusLabel, summarySections, findField, optValue, formatDate, CURRENCIES, DEFAULT_CURRENCY } from './schema.js';
+import { PAYMENT_METHODS, balanceInfo, paymentTotals, money, formatPaidAt, localInputToIso, nowLocalInput } from './payments.js';
 
 const LIST_COLUMNS = 'id,reference,status,full_name,email,phone,home_type,bedrooms,land_size,budget,purchase_method,purchase_readiness,needed_by,submitted_at';
 const CATEGORY_LABELS = { land_photos: 'Land photo', land_documents: 'Property document', design_images: 'Inspiration image', extra_documents: 'Other document' };
@@ -178,11 +179,13 @@ function closeDrawer() {
 
 async function openApplication(id) {
   openDrawer('<div class="drawer-body"><p style="color:var(--text2)">Loading application…</p></div>');
-  const [appRes, docRes, histRes, noteRes] = await Promise.all([
+  const [appRes, docRes, histRes, noteRes, payRes, portalRes] = await Promise.all([
     sb.from('applications').select('*').eq('id', id).single(),
     sb.from('application_documents').select('*').eq('application_id', id).order('uploaded_at'),
     sb.from('application_status_history').select('*').eq('application_id', id).order('changed_at', { ascending: false }),
     sb.from('application_notes').select('*').eq('application_id', id).order('created_at', { ascending: false }),
+    sb.from('payments').select('*').eq('application_id', id).order('paid_at').order('recorded_at'),
+    sb.rpc('admin_portal_info', { p_application_id: id }),
   ]);
   if (appRes.error) {
     openDrawer(`<div class="drawer-body"><div class="alert alert-error">Could not open this application: ${esc(appRes.error.message)}</div>
@@ -194,7 +197,11 @@ async function openApplication(id) {
     const { data: signed } = await sb.storage.from('application-files').createSignedUrls(docs.map((d) => d.storage_path), 3600);
     (signed || []).forEach((s, i) => { docs[i].url = s.signedUrl; });
   }
-  current = { app: appRes.data, docs, history: histRes.data || [], notes: noteRes.data || [] };
+  current = {
+    app: appRes.data, docs, history: histRes.data || [], notes: noteRes.data || [],
+    payments: payRes.data || [], paymentsReady: !payRes.error,
+    portal: portalRes.error ? null : portalRes.data, newCode: current?.app?.id === id ? current.newCode : null,
+  };
   renderDetail();
 }
 
@@ -229,6 +236,110 @@ function fileNamesFromDocs(docs) {
   return out;
 }
 
+// ---------------------------------------------------------------------
+// Payments & customer login panels
+// ---------------------------------------------------------------------
+const UPDATE2_MSG = '<div class="alert alert-warn" style="margin:0">Payments and customer logins need the database update. Run <b>supabase/migrations/20261113000000_customer_portal_payments.sql</b> in the Supabase SQL Editor (see SETUP-GUIDE.md, section M).</div>';
+
+const currencyOptions = (selected) => CURRENCIES.map(([c, n]) =>
+  `<option value="${c}"${c === selected ? ' selected' : ''}>${c} – ${esc(n)}</option>`).join('');
+
+function appCurrency(a) {
+  return a.agreed_currency || a.preferred_currency || a.answers?.currency || DEFAULT_CURRENCY;
+}
+
+function paymentsPanelHtml() {
+  const { app: a, payments, paymentsReady } = current;
+  if (!paymentsReady) return `<div class="panel no-print"><h3>Payments</h3>${UPDATE2_MSG}</div>`;
+  const cur = appCurrency(a);
+  const b = balanceInfo(a, payments);
+  let summary;
+  if (b.hasPrice) {
+    const other = b.otherCurrencies.map((c) => money(b.totals[c], c)).join(', ');
+    summary = `<div class="pay-summary">
+        <div><span>Agreed price</span><b>${esc(money(b.price, b.currency))}</b></div>
+        <div><span>Total paid</span><b class="ok">${esc(money(b.paid, b.currency))}</b></div>
+        <div><span>${b.balance < 0 ? 'Paid in excess' : 'Balance'}</span><b class="gold">${esc(money(Math.abs(b.balance), b.currency))}</b></div>
+      </div>${other ? `<p class="hint">Also received in other currencies (not converted): ${esc(other)}</p>` : ''}`;
+  } else {
+    const t = paymentTotals(payments);
+    const paid = Object.keys(t).map((c) => money(t[c], c)).join(' + ') || money(0, cur);
+    summary = `<div class="pay-summary"><div><span>Agreed price</span><b style="color:var(--muted)">Not set</b></div>
+      <div><span>Total paid</span><b class="ok">${esc(paid)}</b></div></div>`;
+  }
+  const rows = [...payments].reverse().map((p) => `<tr class="${p.voided_at ? 'voided' : ''}">
+      <td>${esc(formatPaidAt(p.paid_at))}</td><td class="amt">${esc(money(p.amount, p.currency))}</td><td>${esc(p.method)}</td>
+      <td>${esc(p.transaction_ref || '—')}</td>
+      <td>${esc(p.note || '')}${p.voided_at ? `<div class="void-tag">Voided ${esc(formatPaidAt(p.voided_at))}: ${esc(p.void_reason)}</div>` : ''}
+        <div class="hint">Recorded by ${esc(p.recorded_by_name || 'admin')} on ${esc(formatPaidAt(p.recorded_at))}</div></td>
+      <td class="no-print">${p.voided_at ? '' : `<button type="button" class="btn btn-danger btn-sm" data-act="void-payment" data-id="${p.id}">Void</button>`}</td>
+    </tr>`).join('');
+  return `<div class="panel"><h3>Payments</h3>${summary}
+    <div class="no-print price-row">
+      <label class="field-label" for="priceAmount" style="margin:0">Agreed price</label>
+      <input class="input" id="priceAmount" type="number" min="0" step="0.01" inputmode="decimal" value="${a.agreed_price ?? ''}" placeholder="e.g. 85000">
+      <select class="input" id="priceCurrency" aria-label="Agreed price currency">${currencyOptions(cur)}</select>
+      <button type="button" class="btn btn-ghost btn-sm" data-act="save-price">Save price</button>
+    </div>
+    <div class="table-scroll"><table class="pay-table-admin"><thead><tr><th>Date &amp; time</th><th>Amount</th><th>Method</th><th>Reference</th><th>Note</th><th class="no-print"></th></tr></thead>
+      <tbody>${rows || '<tr><td colspan="6" style="color:var(--muted)">No payments recorded yet.</td></tr>'}</tbody></table></div>
+    <form class="pay-form no-print" id="payForm" novalidate>
+      <h4>Record a payment</h4>
+      <div class="pay-grid">
+        <div><label class="field-label" for="payAmount">Amount *</label>
+          <input class="input" id="payAmount" type="number" min="0.01" step="0.01" inputmode="decimal" required></div>
+        <div><label class="field-label" for="payCurrency">Currency *</label>
+          <select class="input" id="payCurrency">${currencyOptions(cur)}</select></div>
+        <div><label class="field-label" for="payDate">Date &amp; time received *</label>
+          <input class="input" id="payDate" type="datetime-local" value="${nowLocalInput()}" required></div>
+        <div><label class="field-label" for="payMethod">Method *</label>
+          <select class="input" id="payMethod">${PAYMENT_METHODS.map((m) => `<option>${esc(m)}</option>`).join('')}</select></div>
+        <div><label class="field-label" for="payRef">Transaction / receipt number</label>
+          <input class="input" id="payRef" maxlength="120" placeholder="Optional"></div>
+        <div><label class="field-label" for="payNote">Note (customer can see this)</label>
+          <input class="input" id="payNote" maxlength="1000" placeholder="e.g. Deposit, 1st installment"></div>
+      </div>
+      <div id="payMsg"></div>
+      <div class="actions"><button type="submit" class="btn btn-primary btn-sm">Record payment</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-act="statement-pdf">Download payment statement</button></div>
+      <p class="hint">Recorded payments cannot be edited or deleted. If you make a mistake, void it (with a reason) and record it again.
+        The customer sees every entry, including voided ones, in their portal.</p>
+    </form></div>`;
+}
+
+function portalPanelHtml() {
+  const { portal, newCode, app: a } = current;
+  if (!portal) return `<div class="panel no-print"><h3>Customer login</h3>${UPDATE2_MSG}</div>`;
+  const link = `${location.origin}/customer-portal?ref=${encodeURIComponent(a.reference)}`;
+  const status = portal.has_password
+    ? `The customer can log in. ${portal.last_login_at ? `Last login: ${esc(formatPaidAt(portal.last_login_at))}.` : 'They have not logged in yet.'}
+       ${portal.locked_until ? `<b style="color:var(--err)">Locked until ${esc(formatPaidAt(portal.locked_until))} after wrong passwords.</b>` : ''}`
+    : 'This customer has no login yet (they applied before online tracking existed). Create a login code below and send it to them.';
+  const codeBox = newCode ? `<div class="code-box">
+      <div><span>Reference</span><b>${esc(a.reference)}</b></div>
+      <div><span>Login code</span><b>${esc(newCode)}</b></div>
+      <p class="hint">Shown only once. Send it to the customer now; they can change it after logging in.</p>
+      <div class="actions"><button type="button" class="btn btn-ghost btn-sm" data-act="copy-login">Copy login details</button>
+        <a class="btn btn-ghost btn-sm" target="_blank" rel="noopener noreferrer"
+          href="https://wa.me/${digitsOnly(a.answers?.whatsapp_number || a.phone)}?text=${encodeURIComponent(loginMessage(a, newCode))}">Send by WhatsApp</a>
+        <a class="btn btn-ghost btn-sm" href="mailto:${esc(a.email)}?subject=${encodeURIComponent('Your Mobile View Properties login')}&body=${encodeURIComponent(loginMessage(a, newCode))}">Send by email</a></div>
+    </div>` : '';
+  return `<div class="panel no-print"><h3>Customer login</h3>
+    <p style="font-size:.88rem">${status}</p>
+    <p class="hint">Login page: <a href="${esc(link)}" target="_blank" rel="noopener">${esc(link)}</a></p>
+    ${codeBox}
+    <div class="actions" style="margin-top:10px">
+      <button type="button" class="btn btn-ghost btn-sm" data-act="copy-portal-link">Copy login page link</button>
+      <button type="button" class="btn btn-ghost btn-sm" data-act="issue-code">${portal.has_password ? 'Reset password (new login code)' : 'Create login code'}</button>
+    </div></div>`;
+}
+
+function loginMessage(a, code) {
+  return `Hello ${a.full_name.split(' ')[0]}, you can track your Mobile View Properties application and payments here:\n` +
+    `${location.origin}/customer-portal\n\nReference: ${a.reference}\nLogin code: ${code}\n\n` +
+    'You can change the code to your own password after logging in.';
+}
+
 function renderDetail() {
   const { app: a, docs, history, notes } = current;
   const sections = summarySections(a.answers || {}, fileNamesFromDocs(docs));
@@ -252,6 +363,8 @@ function renderDetail() {
       <div class="panel no-print"><h3>Status</h3>
         <div class="status-row"><select class="input" id="statusSelect" aria-label="Application status">${statusOpts}</select>
         <button type="button" class="btn btn-primary btn-sm" data-act="save-status">Update status</button></div></div>
+      ${paymentsPanelHtml()}
+      ${portalPanelHtml()}
       <div class="panel"><h3>Contact information</h3><dl>
         ${[['Phone', a.phone], ['Alternative phone', a.alt_phone], ['Email', a.email], ['Preferred contact', a.preferred_contact],
           ['WhatsApp', a.answers?.whatsapp_number], ['Telegram', a.answers?.telegram]].filter(([, v]) => v)
@@ -318,9 +431,94 @@ async function drawerAction(act, btn) {
     toast('Note added');
     return openApplication(a.id);
   }
+  if (act === 'save-price') {
+    const raw = $('priceAmount').value.trim();
+    const agreed_price = raw === '' ? null : Number(raw);
+    if (agreed_price !== null && (!Number.isFinite(agreed_price) || agreed_price < 0)) return toast('Enter a valid price');
+    btn.disabled = true;
+    const { error } = await sb.from('applications')
+      .update({ agreed_price, agreed_currency: agreed_price === null ? null : $('priceCurrency').value }).eq('id', a.id);
+    btn.disabled = false;
+    if (error) return toast('Could not save price: ' + error.message);
+    toast(agreed_price === null ? 'Agreed price removed' : 'Agreed price saved');
+    return openApplication(a.id);
+  }
+  if (act === 'void-payment') {
+    const p = current.payments.find((x) => x.id === btn.dataset.id);
+    if (!p) return;
+    const reason = prompt(`Void the payment of ${money(p.amount, p.currency)} on ${formatPaidAt(p.paid_at)}?\n\n` +
+      'It stays visible (crossed out) to you and the customer, and no longer counts.\nType the reason:');
+    if (reason === null) return;
+    if (reason.trim().length < 3) return toast('Please type a reason (at least 3 characters)');
+    btn.disabled = true;
+    const { error } = await sb.from('payments').update({ void_reason: reason.trim() }).eq('id', p.id);
+    btn.disabled = false;
+    if (error) return toast('Could not void payment: ' + error.message);
+    toast('Payment voided');
+    return openApplication(a.id);
+  }
+  if (act === 'statement-pdf') {
+    btn.disabled = true;
+    try {
+      const { buildStatementPdf } = await import('./pdf.js');
+      (await buildStatementPdf({ ...a, settings }, current.payments)).save(`${a.reference}-payment-statement.pdf`);
+    } catch (e) {
+      console.error(e);
+      toast('The statement could not be created. Please try again.');
+    } finally {
+      btn.disabled = false;
+    }
+    return;
+  }
+  if (act === 'issue-code') {
+    const msg = current.portal?.has_password
+      ? 'Create a new login code? The customer\'s current password stops working and they are logged out everywhere.'
+      : 'Create a login code for this customer?';
+    if (!confirm(msg)) return;
+    btn.disabled = true;
+    const { data, error } = await sb.rpc('admin_issue_portal_code', { p_application_id: a.id });
+    btn.disabled = false;
+    if (error) return toast('Could not create a code: ' + error.message);
+    current.newCode = data;
+    current.portal = { ...current.portal, has_password: true, locked_until: null };
+    renderDetail();
+    return toast('Login code created');
+  }
+  if (act === 'copy-login') return copy(loginMessage(a, current.newCode), 'Login details');
+  if (act === 'copy-portal-link') return copy(`${location.origin}/customer-portal?ref=${encodeURIComponent(a.reference)}`, 'Login page link');
+}
+
+async function recordPayment(e) {
+  e.preventDefault();
+  if (!current) return;
+  const msg = $('payMsg');
+  const fail = (t) => { msg.innerHTML = `<div class="alert alert-error">${esc(t)}</div>`; };
+  const amount = Number($('payAmount').value);
+  const paidAt = localInputToIso($('payDate').value);
+  if (!Number.isFinite(amount) || amount <= 0) return fail('Enter the amount received.');
+  if (Math.round(amount * 100) / 100 !== amount) return fail('Use at most 2 decimal places.');
+  if (!paidAt) return fail('Enter the date and time the payment was received.');
+  if (new Date(paidAt) > new Date(Date.now() + 864e5)) return fail('The payment date cannot be in the future.');
+  const row = {
+    application_id: current.app.id, amount, currency: $('payCurrency').value, paid_at: paidAt,
+    method: $('payMethod').value, transaction_ref: $('payRef').value.trim() || null,
+    note: $('payNote').value.trim() || null, recorded_by_name: admin.username,
+  };
+  const pretty = `${money(row.amount, row.currency)} by ${row.method} on ${formatPaidAt(row.paid_at)}`;
+  if (!confirm(`Record this payment?\n\n${pretty}\n\nThe customer will see it in their portal. It cannot be edited later (only voided).`)) return;
+  const btn = e.target.querySelector('button[type="submit"]');
+  btn.disabled = true;
+  const { error } = await sb.from('payments').insert(row);
+  btn.disabled = false;
+  if (error) return fail('Could not record payment: ' + error.message);
+  toast('Payment recorded');
+  openApplication(current.app.id);
 }
 
 window.addEventListener('afterprint', () => document.body.classList.remove('printing'));
+$('drawer').addEventListener('submit', (e) => {
+  if (e.target.id === 'payForm') recordPayment(e);
+});
 $('drawer').addEventListener('click', (e) => {
   if (e.target.closest('[data-close]')) return closeDrawer();
   const b = e.target.closest('[data-act]');

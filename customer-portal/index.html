@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Track Your Application — Mobile View Properties</title>
+  <meta name="description" content="Log in with your application reference to see your application status and payment history with Mobile View Properties.">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Mobile View Properties">
+  <meta property="og:title" content="Track Your Application — Mobile View Properties">
+  <meta property="og:description" content="Log in with your application reference to see your application status and payment history.">
+  <meta property="og:url" content="https://mobileviewproperties.vercel.app/customer-portal">
+  <meta property="og:image" content="https://mobileviewproperties.vercel.app/public/images/og-image.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="https://mobileviewproperties.vercel.app/public/images/og-image.jpg">
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#0a0a0a">
+  <link rel="icon" type="image/png" href="/public/images/favicon.png">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/public/app/app.css">
+  <link rel="stylesheet" href="/public/app/portal.css">
+  <script src="/public/app/config.js"></script>
+</head>
+<body>
+  <header class="app-header">
+    <div class="app-header-inner">
+      <a href="/" aria-label="Mobile View Properties home">
+        <img id="brandLogo" class="app-logo" src="/public/images/logo.webp" alt="Mobile View Properties">
+      </a>
+      <div class="portal-head-actions" id="headActions">
+        <a class="app-header-link" href="/">Back to website</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="app-main portal-main" id="portal" aria-live="polite">
+    <div class="card" style="text-align:center;color:var(--text2)">Loading…</div>
+  </main>
+  <noscript><div class="alert alert-error">Please enable JavaScript to use the customer portal.</div></noscript>
+
+  <footer class="app-footer">
+    <div id="footerContact"></div>
+    <div>&copy; <span id="year"></span> Mobile View Properties. Your information is kept private and only shared with our team.</div>
+  </footer>
+
+  <div class="toast" id="toast" role="status"></div>
+  <script>document.getElementById('year').textContent = new Date().getFullYear();</script>
+  <script type="module" src="/public/app/portal.js"></script>
+</body>
+</html>

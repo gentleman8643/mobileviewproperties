@@ -1,13 +1,14 @@
 {
   "cleanUrls": false,
   "trailingSlash": false,
-  "buildCommand": "node scripts/generate-manifest.cjs",
+  "buildCommand": "node scripts/optimize-images.cjs && node scripts/generate-manifest.cjs",
   "outputDirectory": ".",
   "redirects": [
     { "source": "/supabase/:path*", "destination": "/", "permanent": false }
   ],
   "rewrites": [
     { "source": "/customer-application", "destination": "/customer-application/index.html" },
+    { "source": "/customer-portal", "destination": "/customer-portal/index.html" },
     { "source": "/admin/login", "destination": "/admin/login/index.html" },
     { "source": "/admin", "destination": "/admin/index.html" }
   ],
@@ -19,7 +20,13 @@
       ]
     },
     {
-      "source": "/(admin|customer-application)(.*)",
+      "source": "/public/(properties|images)/(.*)\\.(jpg|jpeg|png|webp|avif)",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=86400, stale-while-revalidate=604800" }
+      ]
+    },
+    {
+      "source": "/(admin|customer-application|customer-portal)(.*)",
       "headers": [
         { "key": "X-Frame-Options", "value": "DENY" },
         { "key": "X-Content-Type-Options", "value": "nosniff" },

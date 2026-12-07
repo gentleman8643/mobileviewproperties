@@ -57,6 +57,14 @@
     .hero-text{font-size:clamp(1rem,2vw,1.125rem);color:var(--text2);line-height:1.7;max-width:640px;margin:0 auto 36px}
     .hero-cta{display:inline-flex;align-items:center;gap:10px;background:var(--gold);color:#000;font-size:.95rem;font-weight:600;padding:14px 32px;border-radius:6px}
     .hero-cta:hover{background:var(--gold2);color:#000;transform:translateY(-2px);box-shadow:0 8px 24px rgba(245,158,11,.25)}
+    .hero-actions{display:flex;gap:14px;justify-content:center;flex-wrap:wrap}
+    .hero-cta-outline{background:rgba(10,10,10,.35);color:var(--gold);border:1.5px solid var(--gold);padding:12.5px 30px}
+    .hero-cta-outline:hover{background:var(--gold);color:#000}
+    .hero-track{display:inline-block;margin-top:18px;font-size:.85rem;color:var(--text2);text-decoration:underline;text-underline-offset:3px}
+    .hero-track:hover{color:var(--gold)}
+    .nav-links a.nav-cta,.nav-links a.nav-cta:hover{color:#000}
+    .nav-links a.nav-cta-outline{background:transparent;color:var(--gold);border:1px solid var(--gold);padding:8px 17px}
+    .nav-links a.nav-cta-outline:hover{background:var(--gold);color:#000}
     .hero-scroll{position:absolute;bottom:32px;left:50%;transform:translateX(-50%);z-index:2;display:flex;flex-direction:column;align-items:center;gap:8px;color:var(--muted);font-size:.75rem;letter-spacing:.1em;text-transform:uppercase;animation:bounce 2s infinite}
     @keyframes bounce{0%,20%,50%,80%,100%{transform:translateX(-50%)translateY(0)}40%{transform:translateX(-50%)translateY(-8px)}60%{transform:translateX(-50%)translateY(-4px)}}
 
@@ -218,6 +226,8 @@
     .success-msg p{color:var(--text2);font-size:.95rem;line-height:1.6;margin-bottom:24px;max-width:480px;margin-left:auto;margin-right:auto}
 
     @media(max-width:1024px){.footer-grid{grid-template-columns:1fr 1fr}}
+    @media(min-width:769px) and (max-width:1150px){.nav-links{gap:18px}.nav-links a{font-size:.8rem}}
+    @media(max-width:768px){.nav-links .nav-cta{align-self:center}}
     @media(max-width:768px){
       .nav-links{display:none;position:absolute;top:72px;left:0;right:0;background:var(--bg2);flex-direction:column;padding:20px 24px;border-bottom:1px solid var(--border2);gap:16px}
       .nav-links.open{display:flex}
@@ -251,6 +261,8 @@
         <a href="#metrics">Our Impact</a>
         <a href="#types">Home Types</a>
         <a href="#contact">Contact</a>
+        <a href="/customer-portal">Track Application</a>
+        <a href="/customer-application" class="nav-cta nav-cta-outline">Apply Now</a>
         <a href="#contactForm" class="nav-cta">Message Us</a>
       </div>
       <button class="nav-toggle" id="navToggle" aria-label="Toggle menu">
@@ -266,7 +278,11 @@
       <span class="hero-eyebrow">Premium Factory-Built Homes</span>
       <h1 class="hero-title">A Smarter Way to Build<span>™</span></h1>
       <p class="hero-text">We deliver innovative home designs that are high quality, affordable, and attractive. We set standards that bring the dream of a quality home that much closer.</p>
-      <a href="#showroom" class="hero-cta">Explore Our Showroom</a>
+      <div class="hero-actions">
+        <a href="#showroom" class="hero-cta">Explore Our Showroom</a>
+        <a href="/customer-application" class="hero-cta hero-cta-outline">Apply Now</a>
+      </div>
+      <a href="/customer-portal" class="hero-track">Already applied? Track your application &amp; payments</a>
     </div>
     <div class="hero-scroll">
       <span>Scroll</span>
@@ -567,7 +583,8 @@
       return out;
     }
     function esc(s){ if(s===undefined||s===null) return ''; return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
-    function coverUrl(h){ const m=manifest[h.id]; return (m&&m.cover)?m.cover:''; }
+    function coverUrl(h){ const m=manifest[h.id]; return (m&&(m.coverThumb||m.cover))?(m.coverThumb||m.cover):''; }
+    function thumbUrl(h,src){ const m=manifest[h.id]; if(!m||!m.thumbs||!m.images) return src; const i=m.images.indexOf(src); return (i>=0&&m.thumbs[i])?m.thumbs[i]:src; }
     function galleryImgs(h){ const m=manifest[h.id]; return (m&&m.images)?m.images:[]; }
     function galleryVids(h){ const m=manifest[h.id]; return (m&&m.videos)?m.videos:[]; }
 
@@ -690,7 +707,7 @@
         const waLink='https://wa.me/'+WA+'?text='+encodeURIComponent(waMsg(home));
         const featureChips=(home.features||[]).slice(0,4).map(f=>'<span class="home-card-feature">'+esc(f)+'</span>').join('');
         const imgTag=iu
-          ? '<img class="home-card-img" src="'+esc(iu)+'" alt="'+esc(home.name)+'" loading="lazy" onerror="this.onerror=null;this.src=\''+esc(fu)+'\';this.classList.add(\'home-card-img-fallback\');this.classList.remove(\'home-card-img\');">'
+          ? '<img class="home-card-img" src="'+esc(iu)+'" alt="'+esc(home.name)+'" loading="lazy" decoding="async" onerror="this.onerror=null;this.src=\''+esc(fu)+'\';this.classList.add(\'home-card-img-fallback\');this.classList.remove(\'home-card-img\');">'
           : '<img class="home-card-img home-card-img-fallback" src="'+esc(fu)+'" alt="'+esc(home.name)+'">';
         card.innerHTML='<div class="home-card-img-wrap">'+imgTag+'<span class="'+badgeClass+'">'+esc(badgeText)+'</span></div>'+
           '<div class="home-card-body"><div class="home-card-name">'+esc(home.name)+'</div>'+
@@ -763,7 +780,12 @@
           if(item.type==='video'){
             mainEl.innerHTML='<video controls preload="metadata" src="'+esc(item.src)+'" style="width:100%;height:100%;object-fit:cover;"></video>';
           } else {
-            mainEl.innerHTML='<img src="'+esc(item.src)+'" alt="'+esc(home.name)+'" style="width:100%;height:100%;object-fit:cover;cursor:zoom-in;" onclick="window.__mvpZoom&&window.__mvpZoom(this.src)">';
+            // Show the small preview instantly, then swap in the full photo once it has loaded.
+            const th=thumbUrl(home,item.src);
+            mainEl.innerHTML='<img src="'+esc(th)+'" alt="'+esc(home.name)+'" style="width:100%;height:100%;object-fit:cover;cursor:zoom-in;" data-full="'+esc(item.src)+'" onclick="window.__mvpZoom&&window.__mvpZoom(this.dataset.full)">';
+            if(th!==item.src){ const full=new Image(); full.onload=()=>{ const el=mainEl.querySelector('img'); if(el&&allMedia[currentIdx]===item) el.src=item.src; }; full.src=item.src; }
+            // Quietly load the next photo so swiping forward feels instant.
+            const nx=allMedia[currentIdx+1]; if(nx&&nx.type==='img'){ const p=new Image(); p.src=nx.src; }
           }
           media.querySelectorAll('.modal-thumb').forEach((t,i)=>t.classList.toggle('active',i===currentIdx));
         }
@@ -772,7 +794,7 @@
           html+='<div class="modal-gallery-thumbs">';
           allMedia.forEach((item,i)=>{
             if(item.type==='video') html+='<img class="modal-thumb" src="/public/images/logo.webp" alt="video" data-idx="'+i+'" style="opacity:.5;">';
-            else html+='<img class="modal-thumb" src="'+esc(item.src)+'" alt="photo" data-idx="'+i+'" loading="lazy">';
+            else html+='<img class="modal-thumb" src="'+esc(thumbUrl(home,item.src))+'" alt="photo" data-idx="'+i+'" loading="lazy" decoding="async">';
           });
           html+='</div>';
         }

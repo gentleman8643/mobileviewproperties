@@ -161,6 +161,49 @@ Without this, applications are still saved, and you see them in the dashboard. T
 
 4. Redeploy.
 
+## M. Update 2: customer logins, payments and currencies (run once)
+
+1. In Supabase, click **SQL Editor** → **New query**.
+2. Open `supabase/migrations/20261113000000_customer_portal_payments.sql` in your project folder. Select everything (Ctrl+A) and copy it (Ctrl+C).
+3. Paste it into Supabase and click **Run**. You should see **Success. No rows returned**.
+
+Like the first file, it only adds things and is safe to run again. It never deletes your applications.
+
+## N. Record a customer's payment
+
+1. Open the dashboard and click the customer's application.
+2. In **Payments**, type the **Agreed price**, choose the currency (for example **EUR – Euro**) and click **Save price**.
+3. Under **Record a payment**, fill in:
+   - the amount and currency
+   - the date and time you received it
+   - the method (bank transfer, cash and so on)
+   - the transaction or receipt number, if there is one
+   - a short note, such as "Deposit"
+4. Click **Record payment** and confirm.
+
+The customer sees the payment straight away in their portal, along with the total paid and the balance left.
+
+- **If you make a mistake:** payments can't be edited or deleted, so there is always a full record. Click **Void** next to the wrong one and type a reason, then record the correct payment. The voided entry stays visible, crossed out, to you and the customer, and doesn't count towards the total.
+- **Payment statement:** click **Download payment statement** to get a PDF of every payment with totals.
+
+Amounts in different currencies are never converted. If a customer pays in a currency other than the agreed price, it is listed separately.
+
+## O. How customers log in to track their application
+
+- Customers create a password on the last step of the application form.
+- They log in at https://mobileviewproperties.vercel.app/customer-portal (or the **Track Application** link on the homepage) with:
+  - their application reference, for example `MVP-261112-7A3F9D`
+  - their password
+- They can see their status, agreed price, every payment, their balance and both PDFs. They can never see anyone else's application or your internal notes.
+- After 5 wrong passwords, their login is locked for 15 minutes.
+
+**Customer forgot their password, or applied before logins existed:**
+
+1. Open their application in the dashboard.
+2. Under **Customer login**, click **Reset password (new login code)** or **Create login code**.
+3. A code like `XMYMG-6HER4` appears once. Click **Send by WhatsApp**, **Send by email** or **Copy login details**.
+4. The old password stops working immediately. The customer can change the code to their own password after logging in.
+
 ## Running costs
 
 Everything above runs on free tiers:

@@ -126,6 +126,9 @@ export default async function handler(req, res) {
             <p>${esc(business)} has received your home purchase &amp; building preference application.</p>
             <p style="font-size:18px">Your reference: <strong>${esc(app.reference)}</strong></p>
             <p>Our team will review your information and contact you${app.preferred_contact ? ` by ${esc(app.preferred_contact)}` : ''}.</p>
+            <p>Track your application and payments at any time:<br>
+              <a href="${esc(site)}/customer-portal?ref=${encodeURIComponent(app.reference)}">${esc(site)}/customer-portal</a><br>
+              Log in with your reference and the password you created on the form.</p>
             ${contact ? `<p>${contact}</p>` : ''}
             <p style="font-size:12px;color:#666">This application is not a purchase contract or financing approval. Prices, payment plans and financing are confirmed only in a separate written agreement.</p></div>`,
         });

@@ -21,3 +21,7 @@ dist-ssr
 *.sln
 *.sw?
 .env
+
+# Unfinished browser downloads (they show as broken images)
+*.crdownload
+*.part

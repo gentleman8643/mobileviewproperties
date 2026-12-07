@@ -30,6 +30,31 @@ const isInstallment = (d) => d.purchase_method === 'Installment payment';
 const isOutright = (d) => d.purchase_method === 'Outright purchase';
 const isDownPayment = (d) => d.purchase_method === 'Down payment';
 
+// Currencies customers and admins can choose from: [ISO code, name].
+export const CURRENCIES = [
+  ['USD', 'US Dollar'], ['EUR', 'Euro'], ['GBP', 'British Pound'], ['CAD', 'Canadian Dollar'],
+  ['AUD', 'Australian Dollar'], ['NZD', 'New Zealand Dollar'], ['MXN', 'Mexican Peso'], ['CHF', 'Swiss Franc'],
+  ['NGN', 'Nigerian Naira'], ['GHS', 'Ghanaian Cedi'], ['ZAR', 'South African Rand'], ['KES', 'Kenyan Shilling'],
+  ['AED', 'UAE Dirham'], ['INR', 'Indian Rupee'], ['JPY', 'Japanese Yen'], ['CNY', 'Chinese Yuan'],
+];
+export const DEFAULT_CURRENCY = 'USD';
+
+export function currencySymbol(code) {
+  try {
+    const parts = new Intl.NumberFormat('en-US', { style: 'currency', currency: code || DEFAULT_CURRENCY }).formatToParts(0);
+    return (parts.find((p) => p.type === 'currency') || {}).value || code;
+  } catch {
+    return code || '$';
+  }
+}
+
+// "30,000–50,000" -> "€30,000–€50,000" (answers saved before currencies existed already contain "$").
+export function moneyLabel(text, code) {
+  if (typeof text !== 'string' || text.includes('$') || /^I /.test(text)) return text;
+  const sym = currencySymbol(code);
+  return text.replace(/\d[\d,]*(\.\d+)?/g, (n) => sym + n);
+}
+
 export const FILE_RULES = {
   maxFilesPerField: 5,
   maxBytes: 10 * 1024 * 1024,
@@ -152,11 +177,13 @@ export const STEPS = [
     title: 'Budget & Purchase Readiness',
     intro: 'This helps us prepare options that fit your budget and plans.',
     fields: [
-      { id: 'budget', label: 'What is your estimated total budget?', type: 'pills', required: true, wide: true,
-        options: ['Under $30,000', '$30,000–$50,000', '$50,001–$75,000', '$75,001–$100,000',
-          '$100,001–$150,000', '$150,001–$200,000', '$200,001–$300,000', 'Above $300,000',
+      { id: 'currency', label: 'Which currency would you like to use?', type: 'select', required: true,
+        options: CURRENCIES, default: DEFAULT_CURRENCY, help: 'All amounts below are shown in this currency.' },
+      { id: 'budget', label: 'What is your estimated total budget?', type: 'pills', required: true, wide: true, money: true,
+        options: ['Under 30,000', '30,000–50,000', '50,001–75,000', '75,001–100,000',
+          '100,001–150,000', '150,001–200,000', '200,001–300,000', 'Above 300,000',
           'I need a quotation first', 'I would like to specify my own budget'] },
-      { id: 'budget_custom', label: 'Your budget (USD)', type: 'money', required: true,
+      { id: 'budget_custom', label: 'Your budget', type: 'money', required: true,
         showIf: (d) => d.budget === 'I would like to specify my own budget' },
       { id: 'purchase_method', label: 'How do you intend to purchase your mobile home?', type: 'cards', required: true,
         options: [
@@ -168,8 +195,8 @@ export const STEPS = [
           ['I need professional guidance', 'Help me understand my options.'],
         ] },
       // Installment
-      { id: 'deposit_amount', label: 'How much can you pay as an initial deposit? (USD)', type: 'money', required: true, showIf: isInstallment },
-      { id: 'monthly_amount', label: 'Preferred installment amount per payment (USD)', type: 'money', required: true, showIf: isInstallment },
+      { id: 'deposit_amount', label: 'How much can you pay as an initial deposit?', type: 'money', required: true, showIf: isInstallment },
+      { id: 'monthly_amount', label: 'Preferred installment amount per payment', type: 'money', required: true, showIf: isInstallment },
       { id: 'installment_duration', label: 'Preferred installment duration', type: 'select', required: true, half: true, showIf: isInstallment,
         options: ['3 months', '6 months', '12 months', '18 months', '24 months', '36 months', '48 months', '60 months', 'Other'] },
       { id: 'installment_start', label: 'Preferred payment start date', type: 'date', required: true, half: true, minToday: true, showIf: isInstallment },
@@ -184,7 +211,7 @@ export const STEPS = [
         options: ['Yes, I am ready to start now.', 'I need a quotation first.',
           'I want to discuss payment arrangements.', 'I will start later.'] },
       // Down payment
-      { id: 'down_payment_amount', label: 'How much can you pay as an initial deposit? (USD)', type: 'money', showIf: isDownPayment },
+      { id: 'down_payment_amount', label: 'How much can you pay as an initial deposit?', type: 'money', showIf: isDownPayment },
       // Outright
       { id: 'outright_ready', label: 'Are you ready to purchase now?', type: 'yesno', required: true, showIf: isOutright },
       { id: 'outright_funds', label: 'Do you have the full budget available?', type: 'pills', required: true, showIf: isOutright,
@@ -243,6 +270,12 @@ export const STEPS = [
       { id: 'signature', label: 'Your signature', type: 'signature', required: true },
       { id: 'signature_name', label: 'Full name (as signed)', type: 'text', required: true, half: true, maxlength: 150 },
       { id: 'signature_date', label: 'Date of signature', type: 'date', required: true, half: true, readonly: true, today: true },
+      { id: 'portal_note', type: 'note', tone: 'secure',
+        text: 'Create a password to track your application online. After submitting, you can log in at any time with your application reference number and this password to see your application status and every payment we record for you.' },
+      { id: 'portal_password', label: 'Create a tracking password', type: 'password', required: true, half: true,
+        autocomplete: 'new-password', help: 'At least 8 characters.' },
+      { id: 'portal_password_confirm', label: 'Type the password again', type: 'password', required: true, half: true,
+        autocomplete: 'new-password', matches: 'portal_password' },
       { id: 'consent', type: 'consent', required: true,
         text: 'I confirm that the information I have provided is accurate to the best of my knowledge. I authorize Mobile View Properties to contact me regarding my home purchase, construction preferences and quotation. I understand that submitting this application does not constitute a purchase contract or financing approval.' },
     ],
@@ -255,7 +288,9 @@ export const STEPS = [
 export const optValue = (o) => (Array.isArray(o) ? o[0] : o);
 export const optDesc = (o) => (Array.isArray(o) ? o[1] : '');
 
-const NON_ANSWER_TYPES = ['note', 'review', 'signature', 'consent'];
+// Passwords are never stored with the answers, never saved on the device and never shown.
+const NON_ANSWER_TYPES = ['note', 'review', 'signature', 'consent', 'password'];
+export const SECRET_FIELDS = ['portal_password', 'portal_password_confirm'];
 
 export function isVisible(field, d) {
   return !field.showIf || !!field.showIf(d);
@@ -280,6 +315,12 @@ export function validateField(field, value, d) {
   if (field.type === 'signature') return value ? '' : 'Please draw your signature.';
   if (field.type === 'files') return '';
   if (isEmpty(value)) return field.required ? 'This field is required.' : '';
+  if (field.type === 'password') {
+    if (field.matches) return value === d[field.matches] ? '' : 'The two passwords do not match.';
+    if (value.length < 8) return 'Please use at least 8 characters.';
+    if (value.length > 72) return 'Please use 72 characters or fewer.';
+    return '';
+  }
   const s = String(value).trim();
   if (field.type === 'email' && !EMAIL_RE.test(s)) return 'Please enter a valid email address.';
   if (field.type === 'tel' && (!PHONE_RE.test(s) || s.replace(/\D/g, '').length < 6)) return 'Please enter a valid phone number.';
@@ -315,11 +356,23 @@ export function validateStep(step, d) {
   return errors;
 }
 
-export function formatMoney(v) {
+// formatMoney(1500, 'EUR') -> "€1,500"; with { code: true } -> "EUR 1,500" (used in PDFs,
+// whose built-in fonts cannot print every currency symbol).
+export function formatMoney(v, currency = DEFAULT_CURRENCY, { code = false } = {}) {
   const n = Number(v);
   if (!Number.isFinite(n)) return String(v);
-  return '$' + n.toLocaleString('en-US', { maximumFractionDigits: 2 });
+  const cur = /^[A-Z]{3}$/.test(currency || '') ? currency : DEFAULT_CURRENCY;
+  const whole = Number.isInteger(n);
+  const digits = { minimumFractionDigits: whole ? 0 : 2, maximumFractionDigits: 2 };
+  if (code) return `${cur} ${n.toLocaleString('en-US', digits)}`;
+  try {
+    return new Intl.NumberFormat('en-US', { style: 'currency', currency: cur, ...digits }).format(n);
+  } catch {
+    return `${cur} ${n.toLocaleString('en-US', digits)}`;
+  }
 }
+
+export const currencyName = (code) => (CURRENCIES.find(([c]) => c === code) || [code, code])[1];
 
 export function formatDate(iso) {
   if (!iso || !/^\d{4}-\d{2}-\d{2}/.test(iso)) return iso || '';
@@ -327,9 +380,14 @@ export function formatDate(iso) {
   return new Date(y, m - 1, day).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
 }
 
-export function displayValue(field, value) {
+// `d` is the whole set of answers (needed for the chosen currency).
+export function displayValue(field, value, d = {}, opts = {}) {
   if (isEmpty(value)) return '';
-  if (field.type === 'money') return formatMoney(value);
+  const cur = d.currency || DEFAULT_CURRENCY;
+  if (field.type === 'money') return formatMoney(value, cur, opts);
+  if (field.money) return opts.code && !String(value).includes('$') && !/^I /.test(value)
+    ? `${cur} ${value}` : moneyLabel(value, cur);
+  if (field.id === 'currency') return `${value} – ${currencyName(value)}`;
   if (field.type === 'date') return formatDate(value);
   if (Array.isArray(value)) return value.join(', ');
   return String(value);
@@ -351,7 +409,7 @@ export function cleanAnswers(d) {
 
 // [{ title, rows: [[label, value], ...] }] for review / admin / PDF.
 // `fileNames` optionally maps a files field id -> array of names.
-export function summarySections(d, fileNames = {}) {
+export function summarySections(d, fileNames = {}, opts = {}) {
   return STEPS.map((step) => {
     const rows = [];
     for (const f of step.fields) {
@@ -361,7 +419,7 @@ export function summarySections(d, fileNames = {}) {
         if (!isEmpty(names)) rows.push([f.label, names.join(', ')]);
         continue;
       }
-      const shown = displayValue(f, d[f.id]);
+      const shown = displayValue(f, d[f.id], d, opts);
       if (shown) rows.push([f.label, shown]);
     }
     return { title: step.title, rows };

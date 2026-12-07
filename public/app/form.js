@@ -1,7 +1,7 @@
 // Mobile View Properties - customer application form
 import {
   STEPS, FILE_RULES, optValue, optDesc, isVisible, validateStep, cleanAnswers,
-  summarySections, todayISO,
+  summarySections, todayISO, SECRET_FIELDS, moneyLabel, currencySymbol, DEFAULT_CURRENCY,
 } from './schema.js';
 import { getSupabase, getBusinessSettings, escapeHtml as esc, digitsOnly, telegramLink } from './supabase.js';
 import { createSignaturePad } from './signature.js';
@@ -42,14 +42,21 @@ function toast(msg) {
 // ---------------------------------------------------------------------
 // Draft persistence (survives refreshes and network problems)
 // ---------------------------------------------------------------------
+// The draft saved on the device. Passwords are never written to the device.
+function draftJson() {
+  const data = { ...state.data };
+  for (const k of SECRET_FIELDS) delete data[k];
+  return JSON.stringify({
+    v: 1, step: state.step, maxStep: state.maxStep, data,
+    clientId: state.clientId, startedAt: state.startedAt, savedAt: Date.now(),
+  });
+}
+
 function saveDraft() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
     try {
-      localStorage.setItem(DRAFT_KEY, JSON.stringify({
-        v: 1, step: state.step, maxStep: state.maxStep, data: state.data,
-        clientId: state.clientId, startedAt: state.startedAt, savedAt: Date.now(),
-      }));
+      localStorage.setItem(DRAFT_KEY, draftJson());
     } catch { /* storage full or private mode - the form still works */ }
   }, 250);
 }
@@ -68,6 +75,7 @@ function loadDraft() {
     state.startedAt = d.startedAt || Date.now();
     // Files cannot be stored on the device - they must be re-attached.
     for (const step of STEPS) for (const f of step.fields) if (f.type === 'files') delete state.data[f.id];
+    for (const k of SECRET_FIELDS) delete state.data[k];
     return Object.keys(state.data).length > 0;
   } catch {
     return false;
@@ -114,12 +122,27 @@ function choiceHtml(f, multi) {
     const v = optValue(o);
     const on = multi ? Array.isArray(value) && value.includes(v) : value === v;
     const desc = optDesc(o);
+    // Budget ranges show the symbol of the currency the customer picked.
+    const text = f.money ? moneyLabel(v, state.data.currency) : v;
     return `<button type="button" class="choice${multi ? ' is-multi' : ''}" role="${role}" aria-checked="${on}"
       data-field="${f.id}" data-value="${esc(v)}"><span class="choice-mark" aria-hidden="true"></span>
-      <span class="choice-text"><span>${esc(v)}</span>${desc ? `<span class="choice-desc">${esc(desc)}</span>` : ''}</span></button>`;
+      <span class="choice-text"><span${f.money ? ` data-money-label="${esc(v)}"` : ''}>${esc(text)}</span>${desc ? `<span class="choice-desc">${esc(desc)}</span>` : ''}</span></button>`;
   }).join('');
   return labelHtml(f, false) +
     `<div class="choice-grid ${kind}" role="${multi ? 'group' : 'radiogroup'}" aria-labelledby="l_${f.id}">${btns}</div>`;
+}
+
+const moneyPad = (sym) => 22 + String(sym).length * 9;
+
+// Called when the customer changes currency: relabel budget ranges and amount boxes.
+function updateCurrencyUI() {
+  const cur = state.data.currency || DEFAULT_CURRENCY;
+  const sym = currencySymbol(cur);
+  app.querySelectorAll('[data-money-label]').forEach((el) => { el.textContent = moneyLabel(el.dataset.moneyLabel, cur); });
+  app.querySelectorAll('.input-money').forEach((w) => {
+    w.querySelector('.money-sym').textContent = sym;
+    w.querySelector('input').style.paddingLeft = moneyPad(sym) + 'px';
+  });
 }
 
 function inputHtml(f) {
@@ -128,16 +151,20 @@ function inputHtml(f) {
   const common = `id="f_${f.id}" name="${f.id}" data-input="${f.id}" aria-describedby="${describedBy}"` +
     (f.required ? ' aria-required="true"' : '') + (f.placeholder ? ` placeholder="${esc(f.placeholder)}"` : '');
   if (f.type === 'select') {
-    const opts = f.options.map((o) => `<option value="${esc(optValue(o))}"${optValue(o) === v ? ' selected' : ''}>${esc(optValue(o))}</option>`).join('');
+    const opts = f.options.map((o) => `<option value="${esc(optValue(o))}"${optValue(o) === v ? ' selected' : ''}>${
+      esc(optDesc(o) ? `${optValue(o)} – ${optDesc(o)}` : optValue(o))}</option>`).join('');
     return labelHtml(f) + `<select class="input" ${common}><option value="">Select…</option>${opts}</select>`;
   }
   if (f.type === 'textarea') {
     return labelHtml(f) + `<textarea class="input" ${common} maxlength="3000" rows="4">${esc(v)}</textarea>`;
   }
   if (f.type === 'money') {
-    return labelHtml(f) + `<div class="input-money"><input class="input" type="number" inputmode="decimal" min="0" step="any" ${common} value="${esc(v)}"></div>`;
+    const sym = currencySymbol(state.data.currency || DEFAULT_CURRENCY);
+    return labelHtml(f) + `<div class="input-money"><span class="money-sym" aria-hidden="true">${esc(sym)}</span>
+      <input class="input" type="number" inputmode="decimal" min="0" step="any" ${common} value="${esc(v)}"
+      style="padding-left:${moneyPad(sym)}px"></div>`;
   }
-  const type = { text: 'text', email: 'email', tel: 'tel', number: 'number', date: 'date' }[f.type] || 'text';
+  const type = { text: 'text', email: 'email', tel: 'tel', number: 'number', date: 'date', password: 'password' }[f.type] || 'text';
   const extra = [
     f.autocomplete ? `autocomplete="${f.autocomplete}"` : '',
     type === 'email' ? 'inputmode="email" autocapitalize="off" spellcheck="false"' : '',
@@ -386,6 +413,7 @@ function onInput(e) {
     state.data[el.dataset.input] = el.value;
     clearError(el.dataset.input);
     if (el.tagName === 'SELECT') applyVisibility();
+    if (el.dataset.input === 'currency') updateCurrencyUI();
     saveDraft();
   } else if (el.dataset.consent) {
     state.data[el.dataset.consent] = el.checked;
@@ -496,7 +524,7 @@ function friendlyError(err) {
     return 'We could not reach our server. Please check your internet connection and press “Submit Application” again. Your answers are saved on this device, so nothing is lost.';
   }
   const msg = (err && err.message) || '';
-  if (/rejected|required|valid|too|already|verified|missing|signature|consent/i.test(msg)) return msg;
+  if (/rejected|required|valid|too|already|verified|missing|signature|consent|password|currency/i.test(msg)) return msg;
   return 'Something went wrong while sending your application. Please try again in a moment. Your answers are saved on this device.';
 }
 
@@ -567,11 +595,14 @@ async function submitApplication() {
       hp: document.getElementById('hpField')?.value || '',
       elapsed_ms: Date.now() - state.startedAt,
       user_agent: navigator.userAgent.slice(0, 300),
+      // Sent once, stored only as a secure hash, never saved with the answers.
+      portal_password: state.data.portal_password,
     };
     const { data, error } = await sb.rpc('submit_application', { payload });
     if (error) throw error;
     const result = {
       reference: data.reference,
+      portal: data.portal !== false,
       submitted_at: data.submitted_at,
       answers,
       signature_png: state.data.signature,
@@ -626,9 +657,14 @@ function showSuccess(result) {
     <p style="font-size:.85rem">Submitted on ${esc(when.toLocaleDateString('en-US', { dateStyle: 'long' }))} at ${esc(when.toLocaleTimeString('en-US', { timeStyle: 'short' }))}</p>
     <p>Our team will review your application and contact you using your preferred contact method${
       result.answers.preferred_contact ? ` (${esc(result.answers.preferred_contact)})` : ''}. Please keep your reference number for any questions.</p>
+    ${result.portal ? `<div class="alert alert-ok" style="text-align:left;margin-top:16px">
+      <b>Track your application online.</b> Log in at any time with your reference
+      <b>${esc(result.reference)}</b> and the password you just created to see your status and every payment we record.
+    </div>` : `<p style="font-size:.85rem">Online tracking will be set up by our team; we will send you your login details.</p>`}
     <p style="font-size:.82rem;color:var(--muted)">This application is not a purchase contract or financing approval. Prices, payment plans and financing are confirmed only in a separate written agreement.</p>
     <div class="success-actions">
       <button type="button" class="btn btn-primary" data-action="download-pdf">Download PDF copy</button>
+      <a class="btn btn-ghost" href="/customer-portal?ref=${encodeURIComponent(result.reference)}">Track my application</a>
       <a class="btn btn-ghost" href="/">Back to website</a>
     </div>
     ${contactButtonsHtml(s)}
@@ -705,10 +741,7 @@ window.addEventListener('beforeunload', () => {
   if (saveTimer && !state.done) {
     clearTimeout(saveTimer);
     try {
-      localStorage.setItem(DRAFT_KEY, JSON.stringify({
-        v: 1, step: state.step, maxStep: state.maxStep, data: state.data,
-        clientId: state.clientId, startedAt: state.startedAt, savedAt: Date.now(),
-      }));
+      localStorage.setItem(DRAFT_KEY, draftJson());
     } catch { /* ignore */ }
   }
 });

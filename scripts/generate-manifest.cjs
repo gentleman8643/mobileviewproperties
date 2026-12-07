@@ -38,10 +38,22 @@ function build() {
       .filter((f) => VIDEO_EXT.includes(path.extname(f).toLowerCase()))
       .sort((a, b) => a.localeCompare(b));
     const enc = (f) => "/public/properties/" + id + "/" + encodeURIComponent(f);
+    // Small preview versions made by scripts/optimize-images.cjs ("" when missing,
+    // in which case the website falls back to the full photo).
+    const thumbDir = path.join(dir, "thumbs");
+    const thumbFor = (f) => {
+      const t = f.replace(/\.[^.]+$/, "") + ".webp";
+      return fs.existsSync(path.join(thumbDir, t))
+        ? "/public/properties/" + id + "/thumbs/" + encodeURIComponent(t)
+        : "";
+    };
+    const thumbs = images.map(thumbFor);
     manifest[id] = {
       images: images.map(enc),
+      thumbs,
       videos: videos.map(enc),
       cover: images.length ? enc(images[0]) : "",
+      coverThumb: thumbs[0] || "",
     };
   }
   return manifest;

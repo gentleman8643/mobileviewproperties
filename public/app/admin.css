@@ -94,6 +94,40 @@
 @media (max-width: 640px) { .settings-grid { grid-template-columns: 1fr; } .drawer-body, .drawer-head { padding-left: 14px; padding-right: 14px; } }
 .logo-preview { height: 60px; width: auto; background: var(--bg3); border: 1px solid var(--border2); border-radius: 8px; padding: 6px; margin-bottom: 8px; }
 
+/* Payments & customer login */
+.hint { font-size: .76rem; color: var(--muted); margin-top: 6px; }
+.pay-summary { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 14px; }
+.pay-summary > div { background: var(--bg3); border: 1px solid var(--border2); border-radius: 10px; padding: 10px 12px; }
+.pay-summary span { display: block; font-size: .7rem; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); }
+.pay-summary b { display: block; font-size: 1.15rem; margin-top: 2px; font-variant-numeric: tabular-nums; }
+.pay-summary b.ok { color: #86efac; }
+.pay-summary b.gold { color: var(--gold); }
+@media (max-width: 640px) { .pay-summary { grid-template-columns: 1fr; } }
+.price-row { display: grid; grid-template-columns: auto 1fr 200px auto; gap: 8px; align-items: center; margin-bottom: 14px; }
+.price-row .input, .pay-grid .input { min-height: 40px; padding: 8px 12px; font-size: .88rem; }
+@media (max-width: 640px) { .price-row { grid-template-columns: 1fr; } }
+.table-scroll { overflow-x: auto; }
+.pay-table-admin { width: 100%; border-collapse: collapse; font-size: .82rem; min-width: 640px; }
+.pay-table-admin th { text-align: left; font-size: .68rem; text-transform: uppercase; letter-spacing: .07em; color: var(--muted);
+  padding: 8px; border-bottom: 1px solid var(--border); }
+.pay-table-admin td { padding: 10px 8px; border-bottom: 1px solid var(--border2); vertical-align: top; }
+.pay-table-admin .amt { font-weight: 700; white-space: nowrap; }
+.pay-table-admin tr.voided td { color: var(--muted); }
+.pay-table-admin tr.voided .amt { text-decoration: line-through; }
+.void-tag { display: inline-block; font-size: .72rem; color: #fca5a5; border: 1px solid rgba(248, 113, 113, .35); border-radius: 6px;
+  padding: 2px 8px; margin-top: 4px; }
+.pay-form { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border2); }
+.pay-form h4 { font-size: .9rem; margin-bottom: 10px; }
+.pay-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 10px; }
+.pay-grid .field-label { font-size: .8rem; margin-bottom: 4px; }
+@media (max-width: 760px) { .pay-grid { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 480px) { .pay-grid { grid-template-columns: 1fr; } }
+.code-box { border: 1px dashed var(--gold); background: var(--gold-soft); border-radius: 10px; padding: 12px 14px; margin-top: 10px; }
+.code-box > div { display: flex; gap: 12px; align-items: baseline; }
+.code-box span { font-size: .75rem; color: var(--text2); min-width: 80px; }
+.code-box b { font-family: ui-monospace, Consolas, monospace; font-size: 1.05rem; color: var(--gold); letter-spacing: .05em; }
+input[type="datetime-local"].input { color-scheme: dark; }
+
 /* Printing an application: only the open application, in black on white */
 @media print {
   body.printing > *:not(#drawer) { display: none !important; }
