@@ -204,6 +204,16 @@ Amounts in different currencies are never converted. If a customer pays in a cur
 3. A code like `XMYMG-6HER4` appears once. Click **Send by WhatsApp**, **Send by email** or **Copy login details**.
 4. The old password stops working immediately. The customer can change the code to their own password after logging in.
 
+## P. Update 3: homepage messages and setting customer passwords (run once)
+
+1. In Supabase, click **SQL Editor** → **New query**.
+2. Copy everything from `supabase/migrations/20261114000000_messages_and_admin_password.sql`, paste it in and click **Run**.
+
+After this:
+
+- **Messages:** what visitors send with **Send Us a Message** on the homepage appears in the admin dashboard under the **Messages** tab. A red number shows how many are new. Use the **Call**, **WhatsApp** or **Email** buttons to reply; doing so marks the message as read. Then mark it **Replied** or **Archived**.
+- **Customer passwords:** in an application's **Customer login** box you can now type a password yourself and click **Set password**, as well as using a random login code. Use this for customers who applied before logins existed, or who forgot their password.
+
 ## Running costs
 
 Everything above runs on free tiers:

@@ -317,7 +317,7 @@ function portalPanelHtml() {
     : 'This customer has no login yet (they applied before online tracking existed). Create a login code below and send it to them.';
   const codeBox = newCode ? `<div class="code-box">
       <div><span>Reference</span><b>${esc(a.reference)}</b></div>
-      <div><span>Login code</span><b>${esc(newCode)}</b></div>
+      <div><span>Password</span><b>${esc(newCode)}</b></div>
       <p class="hint">Shown only once. Send it to the customer now; they can change it after logging in.</p>
       <div class="actions"><button type="button" class="btn btn-ghost btn-sm" data-act="copy-login">Copy login details</button>
         <a class="btn btn-ghost btn-sm" target="_blank" rel="noopener noreferrer"
@@ -330,14 +330,23 @@ function portalPanelHtml() {
     ${codeBox}
     <div class="actions" style="margin-top:10px">
       <button type="button" class="btn btn-ghost btn-sm" data-act="copy-portal-link">Copy login page link</button>
-      <button type="button" class="btn btn-ghost btn-sm" data-act="issue-code">${portal.has_password ? 'Reset password (new login code)' : 'Create login code'}</button>
+      <button type="button" class="btn btn-ghost btn-sm" data-act="issue-code">${portal.has_password ? 'Reset with a random login code' : 'Create a random login code'}</button>
+    </div>
+    <div class="set-pw">
+      <label class="field-label" for="setPw">${portal.has_password ? 'Or set a new password yourself' : 'Or set a password yourself'}</label>
+      <div class="set-pw-row">
+        <input class="input" id="setPw" type="text" autocomplete="off" spellcheck="false" minlength="8" maxlength="72"
+          placeholder="At least 8 characters">
+        <button type="button" class="btn btn-primary btn-sm" data-act="set-password">Set password</button>
+      </div>
+      <p class="hint">The customer's old password stops working and they are logged out. Send them the new password privately.</p>
     </div></div>`;
 }
 
 function loginMessage(a, code) {
   return `Hello ${a.full_name.split(' ')[0]}, you can track your Mobile View Properties application and payments here:\n` +
-    `${location.origin}/customer-portal\n\nReference: ${a.reference}\nLogin code: ${code}\n\n` +
-    'You can change the code to your own password after logging in.';
+    `${location.origin}/customer-portal\n\nReference: ${a.reference}\nPassword: ${code}\n\n` +
+    'You can change it to your own password after logging in.';
 }
 
 function renderDetail() {
@@ -483,6 +492,21 @@ async function drawerAction(act, btn) {
     current.portal = { ...current.portal, has_password: true, locked_until: null };
     renderDetail();
     return toast('Login code created');
+  }
+  if (act === 'set-password') {
+    const pw = $('setPw').value;
+    if (pw.length < 8 || pw.length > 72) return toast('The password must be 8 to 72 characters');
+    if (!confirm(`Set this password for ${a.full_name}?\n\nTheir current password stops working and they are logged out everywhere.`)) return;
+    btn.disabled = true;
+    const { error } = await sb.rpc('admin_set_portal_password', { p_application_id: a.id, p_password: pw });
+    btn.disabled = false;
+    if (error) {
+      return toast(/function/i.test(error.message) ? 'Run database update 3 first (see SETUP-GUIDE.md, section P)' : 'Could not set password: ' + error.message);
+    }
+    current.newCode = pw; // show it once with the send buttons, like a login code
+    current.portal = { ...current.portal, has_password: true, locked_until: null };
+    renderDetail();
+    return toast('Password set');
   }
   if (act === 'copy-login') return copy(loginMessage(a, current.newCode), 'Login details');
   if (act === 'copy-portal-link') return copy(`${location.origin}/customer-portal?ref=${encodeURIComponent(a.reference)}`, 'Login page link');
@@ -647,11 +671,112 @@ function renderAccount() {
 }
 
 // ---------------------------------------------------------------------
+// Website messages ("Send Us a Message" on the homepage)
+// ---------------------------------------------------------------------
+const MSG_STATUS = { new: 'New', read: 'Read', replied: 'Replied', archived: 'Archived' };
+let messages = [];
+let messagesReady = true;
+
+async function loadMessages() {
+  const { data, error } = await sb.from('contact_messages').select('*').order('created_at', { ascending: false }).limit(1000);
+  messagesReady = !error;
+  messages = data || [];
+  const unread = messages.filter((m) => m.status === 'new').length;
+  $('msgCount').textContent = unread;
+  $('msgCount').hidden = unread === 0;
+  if (!$('tab-messages').hidden) renderMessages();
+}
+
+function renderMessages() {
+  const list = $('msgList');
+  if (!messagesReady) {
+    list.innerHTML = '<div class="alert alert-warn">Website messages need database update 3. Run <b>supabase/migrations/20261114000000_messages_and_admin_password.sql</b> in the Supabase SQL Editor (see SETUP-GUIDE.md, section P).</div>';
+    $('msgResultCount').textContent = '';
+    return;
+  }
+  const q = $('msgSearch').value.trim().toLowerCase();
+  const qd = digitsOnly(q);
+  const st = $('msgStatus').value;
+  const shown = messages.filter((m) => {
+    if (st === 'open' && m.status === 'archived') return false;
+    if (st && st !== 'open' && m.status !== st) return false;
+    if (!q) return true;
+    return [m.full_name, m.email, m.message, m.address].some((v) => (v || '').toLowerCase().includes(q)) ||
+      (qd.length >= 3 && digitsOnly(m.phone).includes(qd));
+  });
+  $('msgResultCount').textContent = `Showing ${shown.length} of ${messages.length} message${messages.length === 1 ? '' : 's'}`;
+  if (!shown.length) {
+    list.innerHTML = `<div class="panel" style="text-align:center;color:var(--muted)">${messages.length ? 'No messages match your filter.' : 'No messages yet.'}</div>`;
+    return;
+  }
+  list.innerHTML = shown.map((m) => {
+    const tel = m.phone.replace(/[^\d+]/g, '');
+    const first = m.full_name.split(' ')[0];
+    const wa = `https://wa.me/${digitsOnly(m.phone)}?text=${encodeURIComponent(`Hello ${first}, this is Mobile View Properties replying to your message on our website.`)}`;
+    const mail = `mailto:${m.email}?subject=${encodeURIComponent('Your message to Mobile View Properties')}`;
+    const statusBtns = Object.entries(MSG_STATUS).filter(([k]) => k !== m.status && k !== 'new')
+      .map(([k, l]) => `<button type="button" class="btn btn-ghost btn-sm" data-msg-status="${k}" data-id="${m.id}">Mark ${l.toLowerCase()}</button>`).join('');
+    return `<article class="msg-card${m.status === 'new' ? ' unread' : ''}">
+      <header class="msg-head">
+        <div><b>${esc(m.full_name)}</b> <span class="badge m-${esc(m.status)}">${esc(MSG_STATUS[m.status] || m.status)}</span>
+          <div class="hint" style="margin-top:2px">${esc(fmtDateTime(m.created_at))}${m.handled_at && m.status !== 'new' ? ` &middot; ${esc(MSG_STATUS[m.status])} ${esc(fmtDateTime(m.handled_at))}` : ''}</div></div>
+      </header>
+      <dl class="msg-meta">
+        <div><dt>Phone / WhatsApp</dt><dd>${esc(m.phone)}</dd></div>
+        <div><dt>Email</dt><dd>${esc(m.email)}</dd></div>
+        ${m.address ? `<div><dt>Delivery address</dt><dd>${esc(m.address)}</dd></div>` : ''}
+      </dl>
+      <p class="msg-body">${m.message ? esc(m.message) : '<span style="color:var(--muted)">No message text.</span>'}</p>
+      <div class="actions">
+        <a class="btn btn-ghost btn-sm" href="tel:${esc(tel)}" data-msg-open="${m.id}">Call</a>
+        <a class="btn btn-ghost btn-sm" href="${esc(wa)}" target="_blank" rel="noopener noreferrer" data-msg-open="${m.id}">WhatsApp</a>
+        <a class="btn btn-ghost btn-sm" href="${esc(mail)}" data-msg-open="${m.id}">Email</a>
+        <button type="button" class="btn btn-ghost btn-sm" data-msg-copy="${m.id}">Copy phone</button>
+        ${statusBtns}
+      </div>
+    </article>`;
+  }).join('');
+}
+
+async function setMessageStatus(id, status, { silent = false } = {}) {
+  const m = messages.find((x) => x.id === id);
+  if (!m || m.status === status) return;
+  const { error } = await sb.from('contact_messages').update({ status }).eq('id', id);
+  if (error) return toast('Could not update message: ' + error.message);
+  m.status = status;
+  m.handled_at = new Date().toISOString();
+  const unread = messages.filter((x) => x.status === 'new').length;
+  $('msgCount').textContent = unread;
+  $('msgCount').hidden = unread === 0;
+  renderMessages();
+  if (!silent) toast(`Marked as ${MSG_STATUS[status].toLowerCase()}`);
+}
+
+function setupMessages() {
+  $('msgSearch').addEventListener('input', renderMessages);
+  $('msgStatus').addEventListener('change', renderMessages);
+  $('msgRefresh').addEventListener('click', () => loadMessages().then(() => toast('Messages up to date')));
+  $('msgList').addEventListener('click', (e) => {
+    const s = e.target.closest('[data-msg-status]');
+    if (s) return setMessageStatus(s.dataset.id, s.dataset.msgStatus);
+    const c = e.target.closest('[data-msg-copy]');
+    if (c) return copy(messages.find((m) => m.id === c.dataset.msgCopy).phone, 'Phone number');
+    // Contacting someone about a new message marks it as read.
+    const o = e.target.closest('[data-msg-open]');
+    if (o) {
+      const m = messages.find((x) => x.id === o.dataset.msgOpen);
+      if (m && m.status === 'new') setMessageStatus(m.id, 'read', { silent: true });
+    }
+  });
+}
+
+// ---------------------------------------------------------------------
 // Tabs, sign out, start
 // ---------------------------------------------------------------------
 function showTab(name) {
   document.querySelectorAll('.admin-tab').forEach((t) => t.setAttribute('aria-selected', String(t.dataset.tab === name)));
-  ['applications', 'settings', 'account'].forEach((n) => { $('tab-' + n).hidden = n !== name; });
+  ['applications', 'messages', 'settings', 'account'].forEach((n) => { $('tab-' + n).hidden = n !== name; });
+  if (name === 'messages') renderMessages();
   if (name === 'settings') renderSettings();
   if (name === 'account') renderAccount();
 }
@@ -667,7 +792,10 @@ async function start() {
     location.replace('/admin/login?signedout=1');
   });
   setupFilters();
-  await Promise.all([loadSettings(), loadStats(), loadApplications()]);
+  setupMessages();
+  await Promise.all([loadSettings(), loadStats(), loadApplications(), loadMessages()]);
+  // Check for new website messages every 2 minutes while the dashboard is open.
+  setInterval(() => { if (document.visibilityState === 'visible') loadMessages(); }, 120000);
 }
 
 start();

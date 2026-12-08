@@ -36,6 +36,7 @@
       <a href="/admin" class="admin-brand"><img class="app-logo" src="/public/images/logo.webp" alt="Mobile View Properties"><span>Admin</span></a>
       <nav class="admin-tabs" role="tablist" aria-label="Admin sections">
         <button type="button" role="tab" class="admin-tab" data-tab="applications" aria-selected="true">Applications</button>
+        <button type="button" role="tab" class="admin-tab" data-tab="messages" aria-selected="false">Messages <span class="tab-count" id="msgCount" hidden></span></button>
         <button type="button" role="tab" class="admin-tab" data-tab="settings" aria-selected="false">Business Settings</button>
         <button type="button" role="tab" class="admin-tab" data-tab="account" aria-selected="false">Account</button>
       </nav>
@@ -72,6 +73,27 @@
           <tbody id="appRows"></tbody>
         </table>
       </div>
+    </section>
+
+    <section id="tab-messages" class="admin-panel" hidden>
+      <div class="admin-title-row">
+        <h1 class="admin-h1">Website Messages</h1>
+        <div class="admin-title-actions"><button type="button" class="btn btn-ghost btn-sm" id="msgRefresh">Refresh</button></div>
+      </div>
+      <p class="step-intro">Messages sent with the "Send Us a Message" form on the homepage.</p>
+      <div class="toolbar msg-toolbar">
+        <input class="input" id="msgSearch" type="search" placeholder="Search name, phone, email or message" aria-label="Search messages">
+        <select class="input" id="msgStatus" aria-label="Filter messages">
+          <option value="open">New &amp; read (not archived)</option>
+          <option value="new">New only</option>
+          <option value="read">Read</option>
+          <option value="replied">Replied</option>
+          <option value="archived">Archived</option>
+          <option value="">All messages</option>
+        </select>
+      </div>
+      <p class="result-count" id="msgResultCount" aria-live="polite"></p>
+      <div id="msgList" class="msg-list"></div>
     </section>
 
     <section id="tab-settings" class="admin-panel" hidden></section>

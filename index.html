@@ -22,6 +22,7 @@
   <meta name="twitter:image" content="https://mobileviewproperties.vercel.app/public/images/og-image.jpg">
   <link rel="icon" type="image/png" href="/public/images/favicon.png">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <script src="/public/app/config.js"></script>
   <style>
     :root {
       --bg:#0a0a0a; --bg2:#111; --bg3:#1a1a1a; --bge:#222;
@@ -60,8 +61,14 @@
     .hero-actions{display:flex;gap:14px;justify-content:center;flex-wrap:wrap}
     .hero-cta-outline{background:rgba(10,10,10,.35);color:var(--gold);border:1.5px solid var(--gold);padding:12.5px 30px}
     .hero-cta-outline:hover{background:var(--gold);color:#000}
-    .hero-track{display:inline-block;margin-top:18px;font-size:.85rem;color:var(--text2);text-decoration:underline;text-underline-offset:3px}
-    .hero-track:hover{color:var(--gold)}
+    .hero-track{margin-top:16px;font-size:.85rem;color:var(--text2)}
+    @media(max-width:560px){.hero-actions .hero-cta{width:100%;max-width:300px;justify-content:center}}
+    .home-card-img-wrap,.home-card-name{cursor:pointer}
+    .home-card-img-wrap:hover .home-card-img{transform:scale(1.03)}
+    .home-card-img{transition:transform .35s ease}
+    .cf-error{display:none;margin-top:14px;padding:12px 14px;border-radius:8px;font-size:.88rem;border:1px solid rgba(248,113,113,.4);background:rgba(248,113,113,.08);color:#fecaca}
+    .cf-error.show{display:block}
+    .cf-hp{position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden}
     .nav-links a.nav-cta,.nav-links a.nav-cta:hover{color:#000}
     .nav-links a.nav-cta-outline{background:transparent;color:var(--gold);border:1px solid var(--gold);padding:8px 17px}
     .nav-links a.nav-cta-outline:hover{background:var(--gold);color:#000}
@@ -261,8 +268,8 @@
         <a href="#metrics">Our Impact</a>
         <a href="#types">Home Types</a>
         <a href="#contact">Contact</a>
-        <a href="/customer-portal">Track Application</a>
         <a href="/customer-application" class="nav-cta nav-cta-outline">Apply Now</a>
+        <a href="/customer-portal" class="nav-cta">Track Application</a>
         <a href="#contactForm" class="nav-cta">Message Us</a>
       </div>
       <button class="nav-toggle" id="navToggle" aria-label="Toggle menu">
@@ -281,8 +288,9 @@
       <div class="hero-actions">
         <a href="#showroom" class="hero-cta">Explore Our Showroom</a>
         <a href="/customer-application" class="hero-cta hero-cta-outline">Apply Now</a>
+        <a href="/customer-portal" class="hero-cta">Track Application</a>
       </div>
-      <a href="/customer-portal" class="hero-track">Already applied? Track your application &amp; payments</a>
+      <p class="hero-track">Already applied? Track your application status and payments.</p>
     </div>
     <div class="hero-scroll">
       <span>Scroll</span>
@@ -482,7 +490,9 @@
           <label class="form-label" for="cfMessage">Message</label>
           <textarea id="cfMessage" class="form-input" rows="4" placeholder="Tell us about the home you are looking for..."></textarea>
         </div>
-        <button type="submit" class="form-btn">Submit Inquiry</button>
+        <div class="cf-hp" aria-hidden="true"><label>Company website<input type="text" id="cfHp" tabindex="-1" autocomplete="off"></label></div>
+        <button type="submit" class="form-btn" id="cfBtn">Submit Inquiry</button>
+        <div class="cf-error" id="cfError" role="alert"></div>
       </form>
       <div class="success-msg" id="successMsg">
         <h3>Thank You for Reaching Out!</h3>
@@ -610,10 +620,10 @@
       return parts.join('\n');
     }
 
-    async function fetchWithTimeout(url, timeout){
+    async function fetchWithTimeout(url, timeout, opts){
       const controller=new AbortController();
       const id=setTimeout(()=>controller.abort(), timeout||10000);
-      try{ const res=await fetch(url,{signal:controller.signal,cache:'no-store'}); clearTimeout(id); return res; }
+      try{ const res=await fetch(url,Object.assign({signal:controller.signal,cache:'no-store'},opts||{})); clearTimeout(id); return res; }
       catch(e){ clearTimeout(id); throw e; }
     }
 
@@ -724,6 +734,13 @@
             '<button type="button" class="btn-view-sm"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" width="16" height="16"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>View Home</button>'+
           '</div></div>';
         card.querySelector('.btn-view-sm').addEventListener('click',e=>{ e.stopPropagation(); openModal(home); });
+        // Tapping the picture, the name or anywhere on the card also opens the details
+        // (the Negotiate/WhatsApp link keeps its own behaviour).
+        card.addEventListener('click',e=>{ if(e.target.closest('a,button')) return; openModal(home); });
+        const imgWrap=card.querySelector('.home-card-img-wrap');
+        imgWrap.setAttribute('role','button'); imgWrap.setAttribute('tabindex','0');
+        imgWrap.setAttribute('aria-label','View details of '+(home.name||'this home'));
+        imgWrap.addEventListener('keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); openModal(home); } });
         resultsGrid.appendChild(card);
       });
       pagination.style.display='flex';
@@ -828,17 +845,61 @@
     fn.addEventListener('input',applyFilters); fb.addEventListener('input',applyFilters); fbu.addEventListener('input',applyFilters);
     navToggle.addEventListener('click',()=>{ navLinks.classList.toggle('open'); });
 
-    document.getElementById('contactFormEl').addEventListener('submit',function(e){
+    // The message is saved to the admin dashboard (Messages tab) before the thank-you is shown.
+    const cfStarted=Date.now();
+    let cfSending=false;
+    async function saveContactMessage(data){
+      const cfg=window.MVP_CONFIG||{};
+      if(!cfg.supabaseUrl||!cfg.supabaseAnonKey) throw new Error('not_connected');
+      const res=await fetchWithTimeout(cfg.supabaseUrl+'/rest/v1/rpc/submit_contact_message',15000,{
+        method:'POST',
+        headers:{'Content-Type':'application/json',apikey:cfg.supabaseAnonKey},
+        body:JSON.stringify({payload:data})
+      });
+      if(!res.ok){
+        let j={}; try{ j=await res.json(); }catch(_){}
+        const err=new Error(j.message||'save_failed');
+        err.server=!!j.message;
+        // Database update 3 not installed yet: behave exactly as the form always did.
+        err.missing=j.code==='PGRST202'||/Could not find the function/i.test(j.message||'');
+        throw err;
+      }
+    }
+    document.getElementById('contactFormEl').addEventListener('submit',async function(e){
       e.preventDefault();
-      const name=document.getElementById('cfName').value;
-      const email=document.getElementById('cfEmail').value;
-      const phone=document.getElementById('cfPhone').value;
-      const address=document.getElementById('cfAddress').value;
-      const message=document.getElementById('cfMessage').value;
+      if(cfSending) return;
+      const name=document.getElementById('cfName').value.trim();
+      const email=document.getElementById('cfEmail').value.trim();
+      const phone=document.getElementById('cfPhone').value.trim();
+      const address=document.getElementById('cfAddress').value.trim();
+      const message=document.getElementById('cfMessage').value.trim();
+      const errBox=document.getElementById('cfError');
+      const btn=document.getElementById('cfBtn');
       const waMsg2='Hello Marilyn, I submitted an inquiry through the Mobile View Properties website.\n\nName: '+name+'\nEmail: '+email+'\nWhatsApp: '+phone+'\nAddress: '+address+'\nMessage: '+(message||'No additional message')+'\n\nPlease contact me to discuss my home requirements.';
-      document.querySelector('#successMsg a').href='https://wa.me/'+WA+'?text='+encodeURIComponent(waMsg2);
-      document.getElementById('contactFormEl').style.display='none';
-      document.getElementById('successMsg').classList.add('show');
+      const waHref='https://wa.me/'+WA+'?text='+encodeURIComponent(waMsg2);
+      errBox.classList.remove('show');
+      cfSending=true; btn.disabled=true; btn.textContent='Sending...';
+      try{
+        await saveContactMessage({full_name:name,email:email,phone:phone,address:address,message:message,
+          hp:document.getElementById('cfHp').value,elapsed_ms:Date.now()-cfStarted,user_agent:navigator.userAgent.slice(0,300)});
+        document.querySelector('#successMsg a').href=waHref;
+        document.getElementById('contactFormEl').style.display='none';
+        document.getElementById('successMsg').classList.add('show');
+      }catch(err){
+        console.warn('contact message not saved',err);
+        if(err.missing||err.message==='not_connected'){
+          document.querySelector('#successMsg a').href=waHref;
+          document.getElementById('contactFormEl').style.display='none';
+          document.getElementById('successMsg').classList.add('show');
+          return;
+        }
+        // Never lose the enquiry: explain, keep the form filled in, and offer WhatsApp.
+        const reason=err.server?esc(err.message):'We could not send your message just now. Please check your internet connection and try again.';
+        errBox.innerHTML=reason+'<br>Or <a href="'+esc(waHref)+'" target="_blank" rel="noopener noreferrer">send it to us on WhatsApp</a> instead.';
+        errBox.classList.add('show');
+      }finally{
+        cfSending=false; btn.disabled=false; btn.textContent='Submit Inquiry';
+      }
     });
 
     (async function init(){ await loadManifest(); await loadData(); setInterval(async()=>{ await loadManifest(); await loadData(); },60000); })();

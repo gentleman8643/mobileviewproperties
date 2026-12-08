@@ -128,6 +128,31 @@
 .code-box b { font-family: ui-monospace, Consolas, monospace; font-size: 1.05rem; color: var(--gold); letter-spacing: .05em; }
 input[type="datetime-local"].input { color-scheme: dark; }
 
+/* Admin-set customer password */
+.set-pw { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border2); }
+.set-pw .field-label { font-size: .82rem; margin-bottom: 6px; }
+.set-pw-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.set-pw-row .input { flex: 1; min-width: 200px; min-height: 40px; padding: 8px 12px; font-size: .9rem; font-family: ui-monospace, Consolas, monospace; }
+
+/* Website messages */
+.tab-count { display: inline-flex; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 99px; background: #ef4444; color: #fff;
+  font-size: .7rem; font-weight: 700; align-items: center; justify-content: center; margin-left: 4px; }
+.admin-tab[aria-selected="true"] .tab-count { background: #000; color: var(--gold); }
+.tab-count[hidden] { display: none; }
+.msg-toolbar { grid-template-columns: 2fr 1fr; }
+@media (max-width: 1100px) { .msg-toolbar { grid-template-columns: 1fr; } }
+.msg-list { display: flex; flex-direction: column; gap: 12px; }
+.msg-card { background: var(--bg2); border: 1px solid var(--border2); border-radius: 12px; padding: 16px 18px; }
+.msg-card.unread { border-color: rgba(245, 158, 11, .55); box-shadow: inset 3px 0 0 var(--gold); }
+.msg-head { display: flex; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.msg-meta { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px 16px; font-size: .85rem; margin-bottom: 10px; }
+.msg-meta dt { color: var(--muted); font-size: .72rem; text-transform: uppercase; letter-spacing: .06em; }
+.msg-meta dd { word-break: break-word; }
+.msg-body { white-space: pre-wrap; word-break: break-word; font-size: .9rem; background: var(--bg3); border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; }
+.badge.m-new { background: rgba(245, 158, 11, .14); color: #fcd34d; border-color: rgba(245, 158, 11, .4); }
+.badge.m-replied { background: rgba(34, 197, 94, .12); color: #86efac; border-color: rgba(34, 197, 94, .35); }
+.badge.m-archived { opacity: .7; }
+
 /* Printing an application: only the open application, in black on white */
 @media print {
   body.printing > *:not(#drawer) { display: none !important; }

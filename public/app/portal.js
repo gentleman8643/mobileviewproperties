@@ -7,6 +7,7 @@ import { statusLabel } from './schema.js';
 import { balanceInfo, paymentTotals, money, formatPaidAt } from './payments.js';
 
 const TOKEN_KEY = 'mvp_portal_token_v1';
+const LAST_REF_KEY = 'mvp_portal_last_ref_v1'; // the reference only, never the password
 const root = document.getElementById('portal');
 const headActions = document.getElementById('headActions');
 let sb;
@@ -50,7 +51,8 @@ const notReadyHtml = '<div class="alert alert-warn">Online tracking is being set
 // ---------------------------------------------------------------------
 function renderLogin(message = '', kind = 'error') {
   headActions.innerHTML = '<a class="app-header-link" href="/">Back to website</a>';
-  const ref = new URLSearchParams(location.search).get('ref') || '';
+  // Pre-fill the reference from the link, or from the last login on this device.
+  const ref = new URLSearchParams(location.search).get('ref') || localStorage.getItem(LAST_REF_KEY) || '';
   root.innerHTML = `
     <section class="app-hero" style="margin-bottom:18px">
       <span class="app-eyebrow">Customer Portal</span>
@@ -104,6 +106,7 @@ async function onLogin(e) {
     if (error) throw error;
     if (!r.ok) return fail(r.error);
     setToken(r.token, document.getElementById('remember').checked);
+    try { localStorage.setItem(LAST_REF_KEY, r.reference); } catch { /* private mode */ }
     history.replaceState(null, '', location.pathname);
     await loadPortal();
   } catch (err) {
