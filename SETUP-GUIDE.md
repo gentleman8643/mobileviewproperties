@@ -214,6 +214,30 @@ After this:
 - **Messages:** what visitors send with **Send Us a Message** on the homepage appears in the admin dashboard under the **Messages** tab. A red number shows how many are new. Use the **Call**, **WhatsApp** or **Email** buttons to reply; doing so marks the message as read. Then mark it **Replied** or **Archived**.
 - **Customer passwords:** in an application's **Customer login** box you can now type a password yourself and click **Set password**, as well as using a random login code. Use this for customers who applied before logins existed, or who forgot their password.
 
+## Q. Update 4: shared home photos
+
+**Step 1: database (run once).** In Supabase, go to **SQL Editor** → **New query**. Paste everything from `supabase/migrations/20261115000000_home_photos.sql` and click **Run**.
+
+**Step 2: let customers view photos.** Customers have no Supabase account, so the website server makes their private viewing links. It needs two settings in Vercel:
+
+1. In Vercel, open your project, then **Settings** → **Environment Variables**.
+2. Add these two, ticking **Production**, **Preview** and **Development**:
+
+| Name | Value |
+| --- | --- |
+| `SUPABASE_URL` | `https://arbcipzxglxaipdrzppf.supabase.co` |
+| `SUPABASE_SERVICE_ROLE_KEY` | your Supabase **secret** key (Supabase → Project Settings → API Keys → Secret keys) |
+
+3. Go to **Deployments** → **⋯** on the newest one → **Redeploy**.
+
+The secret key stays on Vercel's server and is never sent to anyone's browser. Until step 2 is done, customers can still upload, and their photos are saved, but they see "Previews will appear here soon" instead of the pictures. You always see every photo in the dashboard.
+
+**How it works:**
+
+- **Where:** in the dashboard, open an application. The **Home photos** box shows every photo, with who uploaded it and when. The customer sees the same photos in their portal (`/customer-portal`).
+- **Uploading:** you and the customer can both upload, up to 10 at a time, with an optional caption. Large phone photos are shrunk automatically so they load quickly.
+- **Deleting:** only you (admin) can delete. A deleted photo disappears from the customer's view straight away and goes to **Recently deleted**, which shows how many days are left. You can **Restore** it during those 7 days. After 7 days it is removed for good: a daily clean-up does this, and so does opening the dashboard. The database itself refuses to permanently remove a photo before its 7 days are up.
+
 ## Running costs
 
 Everything above runs on free tiers:

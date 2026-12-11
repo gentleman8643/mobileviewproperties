@@ -1,6 +1,7 @@
 // Mobile View Properties - admin dashboard
 import { getSupabase, escapeHtml as esc, digitsOnly, telegramLink } from './supabase.js';
 import { STATUS_OPTIONS, statusLabel, summarySections, findField, optValue, formatDate, CURRENCIES, DEFAULT_CURRENCY } from './schema.js';
+import { checkFiles, uploadPhotos, photoGridHtml, openLightbox } from './photos.js';
 import { PAYMENT_METHODS, balanceInfo, paymentTotals, money, formatPaidAt, localInputToIso, nowLocalInput } from './payments.js';
 
 const LIST_COLUMNS = 'id,reference,status,full_name,email,phone,home_type,bedrooms,land_size,budget,purchase_method,purchase_readiness,needed_by,submitted_at';
@@ -179,13 +180,14 @@ function closeDrawer() {
 
 async function openApplication(id) {
   openDrawer('<div class="drawer-body"><p style="color:var(--text2)">Loading application…</p></div>');
-  const [appRes, docRes, histRes, noteRes, payRes, portalRes] = await Promise.all([
+  const [appRes, docRes, histRes, noteRes, payRes, portalRes, photoRes] = await Promise.all([
     sb.from('applications').select('*').eq('id', id).single(),
     sb.from('application_documents').select('*').eq('application_id', id).order('uploaded_at'),
     sb.from('application_status_history').select('*').eq('application_id', id).order('changed_at', { ascending: false }),
     sb.from('application_notes').select('*').eq('application_id', id).order('created_at', { ascending: false }),
     sb.from('payments').select('*').eq('application_id', id).order('paid_at').order('recorded_at'),
     sb.rpc('admin_portal_info', { p_application_id: id }),
+    sb.from('application_photos').select('*').eq('application_id', id).order('uploaded_at', { ascending: false }),
   ]);
   if (appRes.error) {
     openDrawer(`<div class="drawer-body"><div class="alert alert-error">Could not open this application: ${esc(appRes.error.message)}</div>
@@ -197,7 +199,14 @@ async function openApplication(id) {
     const { data: signed } = await sb.storage.from('application-files').createSignedUrls(docs.map((d) => d.storage_path), 3600);
     (signed || []).forEach((s, i) => { docs[i].url = s.signedUrl; });
   }
+  const photos = photoRes.data || [];
+  const photoUrls = {};
+  if (photos.length) {
+    const { data: signed } = await sb.storage.from('application-files').createSignedUrls(photos.map((p) => p.storage_path), 3600);
+    (signed || []).forEach((s, i) => { if (s.signedUrl) photoUrls[photos[i].id] = s.signedUrl; });
+  }
   current = {
+    photos, photoUrls, photosReady: !photoRes.error,
     app: appRes.data, docs, history: histRes.data || [], notes: noteRes.data || [],
     payments: payRes.data || [], paymentsReady: !payRes.error,
     portal: portalRes.error ? null : portalRes.data, newCode: current?.app?.id === id ? current.newCode : null,
@@ -349,6 +358,75 @@ function loginMessage(a, code) {
     'You can change it to your own password after logging in.';
 }
 
+// ---------------------------------------------------------------------
+// Home photos (shared with the customer)
+// ---------------------------------------------------------------------
+const PURGE_DAYS = 7;
+function daysLeft(deletedAt) {
+  const ms = new Date(deletedAt).getTime() + PURGE_DAYS * 864e5 - Date.now();
+  if (ms <= 0) return 'removing soon';
+  const d = Math.ceil(ms / 864e5);
+  return d <= 1 ? `permanently deleted in ${Math.max(1, Math.ceil(ms / 36e5))} h` : `permanently deleted in ${d} days`;
+}
+
+function photosPanelHtml() {
+  const { photos, photoUrls, photosReady } = current;
+  if (!photosReady) {
+    return `<div class="panel no-print"><h3>Home photos</h3><div class="alert alert-warn" style="margin:0">Home photos need database update 4. Run <b>supabase/migrations/20261115000000_home_photos.sql</b> in the Supabase SQL Editor (see SETUP-GUIDE.md, section Q).</div></div>`;
+  }
+  const live = photos.filter((p) => !p.deleted_at);
+  const trash = photos.filter((p) => p.deleted_at);
+  return `<div class="panel no-print"><h3>Home photos <span style="color:var(--muted);text-transform:none;letter-spacing:0">(${live.length}, shared with the customer)</span></h3>
+    ${live.length ? photoGridHtml(live, photoUrls, { viewer: 'admin', admin: true }) : '<p class="photo-empty">No photos yet. You and the customer can both add photos here.</p>'}
+    <div class="photo-upload">
+      <input class="input" id="adminPhotoCaption" maxlength="300" placeholder="Caption (optional), e.g. Floor plan, Delivery day">
+      <label class="btn btn-primary btn-sm" for="adminPhotoFiles" style="cursor:pointer">Upload photos</label>
+      <input type="file" id="adminPhotoFiles" class="sr-only" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif" multiple>
+    </div>
+    <div class="photo-msg" id="adminPhotoMsg"></div>
+    ${trash.length ? `<details class="trash" style="margin-top:14px"><summary style="cursor:pointer;font-size:.86rem;font-weight:600">Recently deleted (${trash.length})</summary>
+      <p class="hint">Hidden from the customer. Each photo is removed for good 7 days after it was deleted. Restore it before then if it was a mistake.</p>
+      <ul class="trash-list">${trash.map((p) => `<li>
+        ${photoUrls[p.id] ? `<img src="${esc(photoUrls[p.id])}" alt="">` : ''}
+        <span class="grow">${esc(p.caption || p.file_name)}<br><span class="hint" style="margin:0">Deleted ${esc(fmtDateTime(p.deleted_at))}</span></span>
+        <span class="left">${esc(daysLeft(p.deleted_at))}</span>
+        <button type="button" class="btn btn-ghost btn-sm" data-act="restore-photo" data-id="${p.id}">Restore</button></li>`).join('')}</ul></details>` : ''}
+    <p class="hint">Only admins can delete photos. Customers can upload and view them in their portal.</p></div>`;
+}
+
+async function uploadAdminPhotos(input) {
+  const msg = $('adminPhotoMsg');
+  const { ok, problems } = checkFiles(input.files);
+  input.value = '';
+  if (!ok.length) {
+    msg.innerHTML = problems.length ? `<div class="alert alert-error">${esc(problems.join(' '))}</div>` : '';
+    return;
+  }
+  const appId = current.app.id;
+  try {
+    const files = await uploadPhotos(sb, ok, `photos/${appId}`, $('adminPhotoCaption').value.trim(),
+      (i, n) => { msg.innerHTML = `<div class="alert alert-warn">Uploading photo ${i} of ${n}…</div>`; });
+    const { error } = await sb.rpc('admin_add_photos', { p_application_id: appId, p_files: files });
+    if (error) throw new Error(error.message);
+    toast(`${files.length} photo${files.length === 1 ? '' : 's'} uploaded`);
+    await openApplication(appId);
+    if (problems.length) $('adminPhotoMsg').innerHTML = `<div class="alert alert-warn">${esc(problems.join(' '))}</div>`;
+  } catch (e) {
+    console.error(e);
+    msg.innerHTML = `<div class="alert alert-error">${esc(e.message || 'Upload failed')}</div>`;
+  }
+}
+
+// Permanently remove photos whose 7 days are up (also done daily by /api/purge-photos).
+async function purgeExpiredPhotos() {
+  const cutoff = new Date(Date.now() - PURGE_DAYS * 864e5).toISOString();
+  const { data, error } = await sb.from('application_photos').select('storage_path').lte('deleted_at', cutoff).limit(500);
+  if (error || !data?.length) return;
+  const { error: e2 } = await sb.storage.from('application-files').remove(data.map((p) => p.storage_path));
+  if (e2) return console.warn('photo purge', e2.message);
+  await sb.rpc('finish_photo_purge');
+}
+
 function renderDetail() {
   const { app: a, docs, history, notes } = current;
   const sections = summarySections(a.answers || {}, fileNamesFromDocs(docs));
@@ -374,6 +452,7 @@ function renderDetail() {
         <button type="button" class="btn btn-primary btn-sm" data-act="save-status">Update status</button></div></div>
       ${paymentsPanelHtml()}
       ${portalPanelHtml()}
+      ${photosPanelHtml()}
       <div class="panel"><h3>Contact information</h3><dl>
         ${[['Phone', a.phone], ['Alternative phone', a.alt_phone], ['Email', a.email], ['Preferred contact', a.preferred_contact],
           ['WhatsApp', a.answers?.whatsapp_number], ['Telegram', a.answers?.telegram]].filter(([, v]) => v)
@@ -509,6 +588,13 @@ async function drawerAction(act, btn) {
     return toast('Password set');
   }
   if (act === 'copy-login') return copy(loginMessage(a, current.newCode), 'Login details');
+  if (act === 'restore-photo') {
+    btn.disabled = true;
+    const { error } = await sb.rpc('admin_restore_photo', { p_photo_id: btn.dataset.id });
+    if (error) { btn.disabled = false; return toast('Could not restore: ' + error.message); }
+    toast('Photo restored');
+    return openApplication(a.id);
+  }
   if (act === 'copy-portal-link') return copy(`${location.origin}/customer-portal?ref=${encodeURIComponent(a.reference)}`, 'Login page link');
 }
 
@@ -543,7 +629,27 @@ window.addEventListener('afterprint', () => document.body.classList.remove('prin
 $('drawer').addEventListener('submit', (e) => {
   if (e.target.id === 'payForm') recordPayment(e);
 });
-$('drawer').addEventListener('click', (e) => {
+$('drawer').addEventListener('change', (e) => {
+  if (e.target.id === 'adminPhotoFiles') uploadAdminPhotos(e.target);
+});
+$('drawer').addEventListener('click', async (e) => {
+  const open = e.target.closest('[data-photo-open]');
+  if (open && current) {
+    const items = current.photos.filter((p) => !p.deleted_at && current.photoUrls[p.id])
+      .map((p) => ({ id: p.id, url: current.photoUrls[p.id], caption: p.caption }));
+    const i = items.findIndex((x) => x.id === open.dataset.photoOpen);
+    if (i >= 0) openLightbox(items, i);
+    return;
+  }
+  const del = e.target.closest('[data-photo-delete]');
+  if (del && current) {
+    if (!confirm('Delete this photo?\n\nThe customer will no longer see it. It stays in "Recently deleted" for 7 days, where you can restore it, and is then removed permanently.')) return;
+    del.disabled = true;
+    const { error } = await sb.rpc('admin_delete_photo', { p_photo_id: del.dataset.photoDelete });
+    if (error) { del.disabled = false; return toast('Could not delete photo: ' + error.message); }
+    toast('Photo moved to Recently deleted (7 days)');
+    return openApplication(current.app.id);
+  }
   if (e.target.closest('[data-close]')) return closeDrawer();
   const b = e.target.closest('[data-act]');
   if (b) drawerAction(b.dataset.act, b);
@@ -794,6 +900,7 @@ async function start() {
   setupFilters();
   setupMessages();
   await Promise.all([loadSettings(), loadStats(), loadApplications(), loadMessages()]);
+  purgeExpiredPhotos().catch(() => {});
   // Check for new website messages every 2 minutes while the dashboard is open.
   setInterval(() => { if (document.visibilityState === 'visible') loadMessages(); }, 120000);
 }

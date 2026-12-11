@@ -5,6 +5,7 @@
 import { getSupabase, getBusinessSettings, escapeHtml as esc, digitsOnly, telegramLink } from './supabase.js';
 import { statusLabel } from './schema.js';
 import { balanceInfo, paymentTotals, money, formatPaidAt } from './payments.js';
+import { checkFiles, uploadPhotos, newCustomerFolder, photoGridHtml, openLightbox } from './photos.js';
 
 const TOKEN_KEY = 'mvp_portal_token_v1';
 const LAST_REF_KEY = 'mvp_portal_last_ref_v1'; // the reference only, never the password
@@ -226,6 +227,16 @@ function renderDashboard() {
           <button type="button" class="btn btn-primary btn-sm" data-act="statement">Download payment statement (PDF)</button>
           <button type="button" class="btn btn-ghost btn-sm" data-act="application">Download my application (PDF)</button>
         </div></section>
+      <section class="panel" id="photosPanel"><h2>Home photos</h2>
+        <p class="muted-note" style="margin:-6px 0 12px">Photos you and our team share about your home. Only Mobile View Properties can remove a photo.</p>
+        <div id="photoArea">${photosHtml()}</div>
+        <form class="photo-upload" id="photoForm" novalidate>
+          <input class="input" id="photoCaption" maxlength="300" placeholder="Caption (optional), e.g. Front of my land">
+          <label class="btn btn-primary btn-sm" for="photoFiles" style="cursor:pointer">Upload photos</label>
+          <input type="file" id="photoFiles" class="sr-only" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif" multiple>
+        </form>
+        <div class="photo-msg" id="photoMsg"></div>
+      </section>
       <section class="panel"><h2>Status updates</h2><ul class="timeline">${[...history].reverse().map((h) =>
         `<li><b>${esc(statusLabel(h.status))}</b><small>${esc(formatPaidAt(h.changed_at))}</small></li>`).join('')}</ul></section>
       <section class="panel"><h2>Contact us</h2>${contactHtml(settings)}</section>
@@ -245,8 +256,80 @@ function renderDashboard() {
       </section>
     </div>`;
   document.getElementById('pwForm').addEventListener('submit', changePassword);
+  document.getElementById('photoFiles').addEventListener('change', onPhotoFiles);
   footer();
+  loadPhotoUrls();
 }
+
+// ---------------------------------------------------------------------
+// Home photos
+// ---------------------------------------------------------------------
+let photoUrls = {};
+let photoViewing = true; // false when the website server is not set up for viewing
+
+function photosHtml() {
+  const photos = data?.photos;
+  if (!photos) return '<p class="photo-empty">Photos will be available here shortly.</p>';
+  if (!photos.length) return '<p class="photo-empty">No photos yet. Upload photos of your land, your current home or designs you like.</p>';
+  const note = photoViewing ? '' : '<p class="muted-note" style="margin-bottom:10px">Your photos are saved. Previews will appear here soon.</p>';
+  return note + photoGridHtml(photos, photoUrls, { viewer: 'customer' });
+}
+
+async function loadPhotoUrls() {
+  if (!data?.photos?.length) return;
+  try {
+    const r = await fetch('/api/portal-photos', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: getToken() }),
+    });
+    const j = await r.json().catch(() => ({}));
+    photoViewing = j.configured !== false;
+    photoUrls = j.urls || {};
+  } catch {
+    photoUrls = {};
+  }
+  const area = document.getElementById('photoArea');
+  if (area) area.innerHTML = photosHtml();
+}
+
+async function onPhotoFiles(e) {
+  const input = e.target;
+  const msg = document.getElementById('photoMsg');
+  const { ok, problems } = checkFiles(input.files);
+  input.value = '';
+  if (!ok.length) {
+    msg.innerHTML = problems.length ? `<div class="alert alert-error">${esc(problems.join(' '))}</div>` : '';
+    return;
+  }
+  const label = document.querySelector('label[for="photoFiles"]');
+  label.style.pointerEvents = 'none';
+  const caption = document.getElementById('photoCaption').value.trim();
+  try {
+    const files = await uploadPhotos(sb, ok, newCustomerFolder(), caption,
+      (i, n) => { msg.innerHTML = `<div class="alert alert-warn">Uploading photo ${i} of ${n}…</div>`; });
+    const { data: r, error } = await sb.rpc('customer_add_photos', { p_token: getToken(), p_files: files });
+    if (error) throw new Error(/function/i.test(error.message) ? 'Photo uploads are being set up. Please try again later.' : error.message);
+    if (!r.ok) throw new Error(r.error);
+    document.getElementById('photoCaption').value = '';
+    await loadPortal({ quiet: true });
+    toast(`${r.added} photo${r.added === 1 ? '' : 's'} uploaded`);
+    const after = document.getElementById('photoMsg');
+    if (after && problems.length) after.innerHTML = `<div class="alert alert-warn">${esc(problems.join(' '))}</div>`;
+    document.getElementById('photosPanel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } catch (err) {
+    console.error(err);
+    msg.innerHTML = `<div class="alert alert-error">${esc(err.message || 'Upload failed. Please try again.')}</div>`;
+  } finally {
+    label.style.pointerEvents = '';
+  }
+}
+
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-photo-open]');
+  if (!b || !data?.photos) return;
+  const items = data.photos.filter((p) => photoUrls[p.id]).map((p) => ({ id: p.id, url: photoUrls[p.id], caption: p.caption }));
+  const i = items.findIndex((x) => x.id === b.dataset.photoOpen);
+  if (i >= 0) openLightbox(items, i);
+});
 
 async function changePassword(e) {
   e.preventDefault();

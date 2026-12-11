@@ -3,6 +3,9 @@
   "trailingSlash": false,
   "buildCommand": "node scripts/optimize-images.cjs && node scripts/generate-manifest.cjs",
   "outputDirectory": ".",
+  "crons": [
+    { "path": "/api/purge-photos", "schedule": "0 3 * * *" }
+  ],
   "redirects": [
     { "source": "/supabase/:path*", "destination": "/", "permanent": false }
   ],
